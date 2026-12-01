@@ -20,6 +20,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
   const takePhoto=useRef<(()=>string)|null>(null);
   const savedPosition=useRef({x:0,z:2.3,yaw:0});
   const panel=useRef<HTMLDivElement>(null);
+  const direction=useRef<HTMLSpanElement>(null);
   const keys=useRef(new Set<string>());
   const cameraMode=useRef(false);
   const choreAction=useRef(chore);
@@ -354,6 +355,10 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     });resize.observe(host);
     const blocked=(x:number,z:number)=>Math.abs(x)>W/2-.23||Math.abs(z)>D/2-.26||
       pieces.some(piece=>Math.abs(x-piece.x)<piece.w/2+.13&&Math.abs(z-piece.z)<piece.d/2+.13);
+    const markerGeometry=new T.ConeGeometry(.12,.25,6);
+    const markerMaterial=new T.MeshBasicMaterial({color:0xf6bd54,depthTest:false});
+    const choreMarker=new T.Mesh(markerGeometry,markerMaterial);
+    choreMarker.rotation.z=Math.PI;choreMarker.renderOrder=10;scene.add(choreMarker);
     let station="";
     const board=pieces.find(piece=>piece.kind==='Letter board')!;
     takePhoto.current=()=>{
@@ -400,7 +405,14 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         Math.max(0,Math.abs(position.x-piece.x)-piece.w*.5),
         Math.max(0,Math.abs(position.z-piece.z)-piece.d*.5),
       );
-      const target=pieces.find(piece=>piece.kind===targetRef.current && distanceTo(piece)<.95);
+      const destination=pieces.find(piece=>piece.kind===targetRef.current);
+      const target=destination&&distanceTo(destination)<.95?destination:undefined;
+      choreMarker.visible=Boolean(destination&&!target);
+      if(destination){
+        choreMarker.position.set(destination.x,destination.h+.48+Math.sin(now*.004)*.07,destination.z);
+        const angle=Math.atan2(destination.x-position.x,position.z-destination.z)-appliedYaw;
+        if(direction.current)direction.current.style.transform='rotate('+angle+'rad)';
+      }
       const closest=target?.kind??pieces.find(piece=>distanceTo(piece)<.48)?.kind??"";
       if(closest!==station){station=closest;stationAction.current?.(station);}
       arms.forEach(({shoulder,elbow},i)=>{
@@ -477,12 +489,18 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       window.removeEventListener('keydown',onKey);window.removeEventListener('keyup',offKey);window.removeEventListener('blur',blur);
       window.removeEventListener("keydown",onCutKey);window.removeEventListener("keyup",offCutKey);
       scene.traverse(object=>object.userData.dispose?.());
+      markerGeometry.dispose();markerMaterial.dispose();
       geometry.dispose();sphere.dispose();materials.forEach(material=>material.dispose());renderer.dispose();canvas.remove();
     };
   },[seed,furnishings,lookStyle]);
 
   return <section className="room-scene" aria-label="Playable room">
-    <div ref={panel} className="room-viewport" />
+    <div className="room-navigation">
+      <div ref={panel} className="room-viewport" />
+      {targetStation&&!chore&&!unavailable&&<div className="room-waypoint">
+        <span ref={direction} aria-hidden="true">↑</span> {targetStation}
+      </div>}
+    </div>
     {unavailable && <p>WebGL is unavailable. You can still open the room’s letter board.</p>}
     <div className="room-controls">
       {moves.map(([label,code])=><button key={code} aria-label={'Move '+label}

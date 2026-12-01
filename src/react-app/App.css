@@ -45,3 +45,7 @@ dialog select { max-width:100%; margin:.3rem; padding:.35rem; }
 .room-intro h2{font-family:Georgia,serif;font-size:clamp(2rem,5vw,4.7rem);line-height:1;margin:0}
 .room-intro p{line-height:1.55}.room-intro img{display:block;width:100%;border-radius:14px}
 @media(max-width:680px){.room-intro{grid-template-columns:1fr}}
+
+.room-navigation{position:relative}
+.room-waypoint{position:absolute;top:.7rem;left:.7rem;display:flex;align-items:center;gap:.45rem;background:#fff2cc;color:#3c3424;border:1px solid #a48b5f;border-radius:20px;padding:.26rem .63rem;font-weight:700;pointer-events:none}
+.room-waypoint span{display:inline-grid;place-items:center;width:1.2rem;height:1.2rem}
