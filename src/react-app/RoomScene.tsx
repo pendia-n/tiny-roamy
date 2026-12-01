@@ -154,8 +154,26 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       } else if(kind==='Table'){
         item(color("table",0x8e5e3d),x,.91,z,w,.16,d,scene,finish);
         for(const dx of [-.7,.7])for(const dz of [-.47,.47])item(0x866044,x+dx,.41,z+dz,.12,.82,.12);
-        item(0xe56b49,x+.31,1.06,z,.13,.13,.13,scene,sphere);
-        item(0x669073,x-.51,1.05,z+.23,.31,.045,.24);
+        const fruit=new T.Group();fruit.position.set(x+.29,1.12,z+.13);scene.add(fruit);
+        const profile=[new T.Vector2(0,-.155),new T.Vector2(.11,-.18),new T.Vector2(.25,-.11),
+          new T.Vector2(.285,.02),new T.Vector2(.264,.135),new T.Vector2(.17,.18),new T.Vector2(.07,.135),new T.Vector2(0,.122)];
+        const peel=new T.LatheGeometry(profile,32);
+        const points=peel.attributes.position;
+        for(let i=0;i<points.count;i++){
+          const a=Math.atan2(points.getZ(i),points.getX(i));
+          const lobes=1+.055*Math.cos(a*5);
+          points.setX(i,points.getX(i)*lobes);
+          points.setZ(i,points.getZ(i)*lobes);
+        }
+        peel.computeVertexNormals();
+        const apple=new T.Mesh(peel,new T.MeshStandardMaterial({color:0xb83327,roughness:.43}));
+        apple.scale.setScalar(.68);fruit.add(apple);
+        item(0x634331,.012,.126,0,.023,.12,.026,fruit).rotation.z=-.22;
+        item(0x698a45,.073,.173,.013,.12,.023,.045,fruit,sphere).rotation.z=.28;
+        item(0x99654c,x+.27,1.016,z+.12,.73,.038,.49,scene,finish);
+        item(0x8e9ba0,x+.02,1.052,z+.28,.23,.016,.063);
+        item(0x47362b,x-.142,1.053,z+.28,.12,.034,.054);
+        fruit.userData.dispose=()=>{peel.dispose();apple.material.dispose();};
       } else if(kind==='Stove'){
         item(color("stove",0xf1daba),x,h*.5,z,w,h,d);
         if(scalloped("stove"))item(0xf5c986,x,h*.92,z+d*.52,w*.82,.10,.08,scene,sphere);
@@ -184,6 +202,14 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       item(0xe3aa55,0,.516,0,lookStyle.hat===1?.167:.12,.021,.146,avatar,sphere);
       item(lookStyle.hat===1?0x906449:0xb75948,0,.55,-.012,.108,.073,.106,avatar,sphere);
     }
+    const arms=[-1,1].map(side=>{
+      const shoulder=new T.Group();shoulder.position.set(side*.13,.32,0);avatar.add(shoulder);
+      const elbow=new T.Group();elbow.position.y=-.095;shoulder.add(elbow);
+      item(clothes[lookStyle.clothes]!,0,-.045,0,.071,.11,.07,shoulder,sphere);
+      item(skin[lookStyle.skin]!,0,-.039,0,.053,.092,.057,elbow,sphere);
+      item(skin[lookStyle.skin]!,0,-.087,.012,.057,.058,.061,elbow,sphere);
+      return {shoulder,elbow};
+    });
     const legs=[-1,1].map(side=>item(0x333851,side*.056,.071,0,.069,.17,.073,avatar));
     const position=new T.Vector3(savedPosition.current.x,0,savedPosition.current.z), speed=new T.Vector2();
     const look=new T.Vector3(), eye=new T.Vector3();
@@ -251,6 +277,11 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       const target=pieces.find(piece=>piece.kind===targetRef.current && distanceTo(piece)<.95);
       const closest=target?.kind??pieces.find(piece=>distanceTo(piece)<.48)?.kind??"";
       if(closest!==station){station=closest;stationAction.current?.(station);}
+      arms.forEach(({shoulder,elbow},i)=>{
+        shoulder.rotation.x=Math.sin(now*.013+i*Math.PI)*walking*.18;
+        shoulder.rotation.z=i===0?-.12:.12;
+        elbow.rotation.x=-.19-walking*.035;
+      });
       avatar.visible=!cameraMode.current;
       const third=!cameraMode.current;
       const distance=third?1.95:.015;
@@ -269,6 +300,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       takePhoto.current=null;
       cancelAnimationFrame(frame);resize.disconnect();pressed.clear();
       window.removeEventListener('keydown',onKey);window.removeEventListener('keyup',offKey);window.removeEventListener('blur',blur);
+      scene.traverse(object=>object.userData.dispose?.());
       geometry.dispose();sphere.dispose();materials.forEach(material=>material.dispose());renderer.dispose();canvas.remove();
     };
   },[seed,furnishings,lookStyle]);
