@@ -84,7 +84,9 @@ export default function App() {
     if (!journal?.task || guest || journal.task.station !== station || busy) return;
     setBusy(true);
     try {
-      setJournal(await api<Journal>('chore', undefined, {task:journal.task.id,step:journal.step,day:journal.day}));
+      const next=await api<Journal>('chore', undefined, {task:journal.task.id,step:journal.step,day:journal.day});
+      setJournal(next);
+      setNotice(next.step===journal.step && next.completed===journal.completed?'Wait a moment before the next step.':next.completed>journal.completed?'Chore complete.':actions[journal.task.action]+' · '+next.step+' of '+journal.task.steps);
     } catch (error) { setNotice((error as Error).message); }
     finally { setBusy(false); }
   }
