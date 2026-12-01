@@ -21,6 +21,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
   const savedPosition=useRef({x:0,z:2.3,yaw:0});
   const panel=useRef<HTMLDivElement>(null);
   const direction=useRef<HTMLSpanElement>(null);
+  const guide=useRef(false);
   const keys=useRef(new Set<string>());
   const cameraMode=useRef(false);
   const choreAction=useRef(chore);
@@ -359,6 +360,27 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const markerMaterial=new T.MeshBasicMaterial({color:0xf6bd54,depthTest:false});
     const choreMarker=new T.Mesh(markerGeometry,markerMaterial);
     choreMarker.rotation.z=Math.PI;choreMarker.renderOrder=10;scene.add(choreMarker);
+    const route:T.Vector2[]=[];
+    const step=.24;
+    function guideTo(destination:Piece){
+      const start=[Math.round(position.x/step),Math.round(position.z/step)] as const;
+      const queue:{x:number;z:number;previous:number}[]=[{x:start[0],z:start[1],previous:-1}];
+      const seen=new Set([start.join(',')]);
+      for(let i=0;i<queue.length&&i<3400;i++){
+        const cell=queue[i]!;
+        const x=cell.x*step,z=cell.z*step;
+        if(Math.hypot(Math.max(0,Math.abs(x-destination.x)-destination.w/2),
+          Math.max(0,Math.abs(z-destination.z)-destination.d/2))<.72){
+          let index=i;
+          while(index>0){const next=queue[index]!;route.unshift(new T.Vector2(next.x*step,next.z*step));index=next.previous;}
+          return;
+        }
+        for(const [dx,dz] of [[0,1],[0,-1],[1,0],[-1,0]]){
+          const nx=cell.x+dx,nz=cell.z+dz,key=nx+','+nz;
+          if(!seen.has(key)&&!blocked(nx*step,nz*step)){seen.add(key);queue.push({x:nx,z:nz,previous:i});}
+        }
+      }
+    }
     let station="";
     const board=pieces.find(piece=>piece.kind==='Letter board')!;
     takePhoto.current=()=>{
@@ -381,6 +403,18 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       const norm=Math.max(1,Math.hypot(f,r));
       speed.x=T.MathUtils.damp(speed.x,(r*cs-f*sn)*1.95/norm,14,dt);
       speed.y=T.MathUtils.damp(speed.y,(-f*cs-r*sn)*1.95/norm,14,dt);
+      if(f||r)route.length=0;
+      if(guide.current){
+        guide.current=false;route.length=0;
+        const destination=pieces.find(piece=>piece.kind===targetRef.current);
+        if(destination)guideTo(destination);
+      }
+      const waypoint=route[0];
+      if(waypoint){
+        const dx=waypoint.x-position.x,dz=waypoint.y-position.z,remaining=Math.hypot(dx,dz);
+        if(remaining<.055){route.shift();speed.set(0,0);}
+        else speed.set(dx/remaining*1.95,dz/remaining*1.95);
+      }
       if(!blocked(position.x+speed.x*dt,position.z))position.x+=speed.x*dt;
       if(!blocked(position.x,position.z+speed.y*dt))position.z+=speed.y*dt;
       const near=Math.hypot(position.x-stepPosition.x,position.z-stepPosition.z)<1.17;
@@ -499,6 +533,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       <div ref={panel} className="room-viewport" />
       {targetStation&&!chore&&!unavailable&&<div className="room-waypoint">
         <span ref={direction} aria-hidden="true">↑</span> {targetStation}
+        <button type="button" onClick={()=>{guide.current=true;}}>Walk there</button>
       </div>}
     </div>
     {unavailable && <p>WebGL is unavailable. You can still open the room’s letter board.</p>}
