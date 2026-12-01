@@ -29,6 +29,9 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
   const boardAction=useRef(onBoard);
   const [first,setFirst]=useState(false);
   const [nearBoard,setNearBoard]=useState(false);
+  const [onStep,setOnStep]=useState(false);
+  const [nearStep,setNearStep]=useState(false);
+  const stepIntent=useRef(false);
   const [unavailable,setUnavailable]=useState(false);
   useEffect(()=>{boardAction.current=onBoard;stationAction.current=onStation;choreAction.current=chore;},[onBoard,onStation,chore]);
   useEffect(()=>{
@@ -51,7 +54,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const orientation=(seed&1) ? 1 : -1;
     let fruitModel:T.Group|undefined, blade:T.Group|undefined;
     const slices:T.Object3D[]=[];
-    const boardTarget=new T.Vector3(), cuttingCamera=new T.Vector3();
+    const boardTarget=new T.Vector3(), cuttingCamera=new T.Vector3(), stepPosition=new T.Vector3();
     const pieces=roomPieces.map((piece,index)=>({...piece,x:piece.x*orientation+(index===5?0:((seed>>>(index*3))%5-2)*.11),z:piece.z+(index===5?0:((seed>>>(index*2+9))%5-2)*.11)}));
     const geometry=new RoundedBoxGeometry(1,1,1,2,.075);
     const sphere=new T.SphereGeometry(1,14,9);
@@ -155,6 +158,14 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         item(accent,x,.63,z+.43,w,.16,d*.66,scene,finish);
         for(const side of [-1,1])item(0xffedcd,x+side*.49,.66,z-.88,.8,.18,.55);
       } else if(kind==='Table'){
+        const side=x<0?1:-1;
+        stepPosition.set(x+side*(w*.5+.42),.72,z);
+        const wood=0xb47c48;
+        for(const [offset,height] of [[.62,.24],[.31,.48],[0,.72]]){
+          const sx=stepPosition.x+side*offset;
+          item(wood,sx,height-.06,z,.37,.11,.63,scene,finish);
+          for(const foot of [-1,1])item(0x805733,sx,height*.45,z+foot*.25,.27,height*.9,.066);
+        }
         item(color("table",0x8e5e3d),x,.91,z,w,.16,d,scene,finish);
         for(const dx of [-.7,.7])for(const dz of [-.47,.47])item(0x866044,x+dx,.41,z+dz,.12,.82,.12);
         const fruit=new T.Group();fruit.position.set(x+.29,1.12,z+.13);scene.add(fruit);fruitModel=fruit;boardTarget.copy(fruit.position);
@@ -238,9 +249,11 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         else if(around)boardAction.current();
       }
     };
-    let keyboardCut=false;
+    let keyboardCut=false, climbed=false, closeToStep=false;
     const onCutKey=(event:KeyboardEvent)=>{
-      if(event.code!=='Space'||choreAction.current?.action!=='slice'||choreAction.current.busy)return;
+      if(event.code!=='Space')return;
+      if(closeToStep&&!climbed&&!event.repeat){event.preventDefault();stepIntent.current=true;return;}
+      if(choreAction.current?.action!=='slice'||choreAction.current.busy)return;
       if(event.target instanceof HTMLElement&&event.target.closest('button,input,textarea,select,dialog'))return;
       event.preventDefault();
       if(event.repeat)return;
@@ -309,6 +322,17 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       speed.y=T.MathUtils.damp(speed.y,(-f*cs-r*sn)*1.95/norm,14,dt);
       if(!blocked(position.x+speed.x*dt,position.z))position.x+=speed.x*dt;
       if(!blocked(position.x,position.z+speed.y*dt))position.z+=speed.y*dt;
+      const near=Math.hypot(position.x-stepPosition.x,position.z-stepPosition.z)<1.17;
+      if(near!==closeToStep){closeToStep=near;setNearStep(near);}
+      if(stepIntent.current){
+        stepIntent.current=false;
+        if(near||climbed){
+          climbed=!climbed;setOnStep(climbed);
+          if(climbed){position.x=stepPosition.x;position.z=stepPosition.z;}
+        }
+      }
+      if(climbed&&!near){climbed=false;setOnStep(false);}
+      position.y=T.MathUtils.damp(position.y,climbed?stepPosition.y:0,9,dt);
       const walking=speed.length();
       avatar.position.copy(position);
       avatar.rotation.y=appliedYaw;
@@ -332,11 +356,10 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       const third=!cameraMode.current;
       const distance=third?1.95:.015;
       const cameraX=position.x+sn*distance,cameraZ=position.z+cs*distance;
-      eye.set(T.MathUtils.clamp(cameraX,-W/2+.16,W/2-.16),third?1.43:.47,T.MathUtils.clamp(cameraZ,-D/2+.16,D/2-.16));
-      look.set(position.x-sn*(third?.7:2),third?.47:.47,position.z-cs*(third?.7:2));
+      eye.set(T.MathUtils.clamp(cameraX,-W/2+.16,W/2-.16),position.y+(third?1.43:.47),T.MathUtils.clamp(cameraZ,-D/2+.16,D/2-.16));
+      look.set(position.x-sn*(third?.7:2),position.y+.47,position.z-cs*(third?.7:2));
       if(initial)camera.position.copy(eye);
-      camera.position.lerp(eye,1-Math.exp(-11*dt));
-      camera.lookAt(look);
+
       const slicing=choreAction.current?.action==='slice';
       const progress=slicing?choreAction.current?.step??0:0;
       if(fruitModel)fruitModel.scale.setScalar(1-progress*.13);
@@ -348,6 +371,9 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         const framing=cuttingCamera.set(boardTarget.x+.42,boardTarget.y+.67,boardTarget.z+.82);
         camera.position.lerp(framing,1-Math.exp(-7*dt));
         camera.lookAt(boardTarget);
+      }else{
+        camera.position.lerp(eye,1-Math.exp(-11*dt));
+        camera.lookAt(look);
       }
       renderer.render(scene,camera);
       frame=requestAnimationFrame(draw);
@@ -373,7 +399,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         onPointerUp={()=>keys.current.delete(code)} onLostPointerCapture={()=>keys.current.delete(code)}>{label}</button>)}
       <button onClick={()=>{cameraMode.current=!cameraMode.current;setFirst(cameraMode.current);}}>{first?'Third person':'First person'}</button>
       {onPostcard&&!unavailable&&<button onClick={()=>{const image=takePhoto.current?.();if(image)onPostcard(image);}}>Take a postcard photo</button>}
-      {chore?.action==='slice'&&<p role="status">Drag across the cutting board, or press and release Space.</p>}
+      {(nearStep||onStep)&&<button type="button" onClick={()=>{stepIntent.current=true;}}>{onStep?'Step down':'Climb the kitchen steps'}</button>}
+      {chore?.action==='slice' &&<p role="status">Drag across the cutting board, or press and release Space.</p>}
       {chore&&chore.action!=='slice'&&<button disabled={chore.busy} onClick={chore.run}>{chore.label}</button>}
       {nearBoard&&<button onClick={()=>boardAction.current()}>Read letters</button>}
     </div>
