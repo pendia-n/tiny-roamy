@@ -1,7 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
+import { dailyTasks, villageDay } from "../daily-tasks";
 import { gameAuth, gameUser } from "./auth.mjs";
 
-type Bindings = { BALAGAN: Fetcher; ROOMS: DurableObjectNamespace; ASSETS: Fetcher };
+type Bindings = { BALAGAN: Fetcher; BALAGAN_WALLET: Fetcher; ROOMS: DurableObjectNamespace; ASSETS: Fetcher };
 type Person = { id: string; username: string };
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -18,6 +19,11 @@ export class RoomDirectory extends DurableObject<Bindings> {
         author TEXT NOT NULL, body TEXT NOT NULL, private INTEGER NOT NULL, created INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS letters_room_order ON letters(room,id);
+      CREATE TABLE IF NOT EXISTS daily_chores (
+        owner TEXT NOT NULL, day TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0,
+        step INTEGER NOT NULL DEFAULT 0, touched INTEGER NOT NULL DEFAULT 0,
+        reward INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(owner, day)
+      );
       CREATE TABLE IF NOT EXISTS postcards (
         letter INTEGER PRIMARY KEY REFERENCES letters(id) ON DELETE CASCADE,
         jpeg BLOB NOT NULL
@@ -25,11 +31,50 @@ export class RoomDirectory extends DurableObject<Bindings> {
     `);
   }
 
+  async chores(user: Person, move?: { task?: string; step?: number; day?: string }) {
+    const sql = this.ctx.storage.sql;
+    const room = sql.exec<{ seed: number }>("SELECT seed FROM rooms WHERE owner=?", user.id).toArray()[0];
+    if (!room) return json({ error: "Open your room first." }, 404);
+    const now = Date.now();
+    const day = villageDay(now);
+    const tasks = dailyTasks(room.seed, day);
+    const state = this.ctx.storage.transactionSync(() => {
+      sql.exec("INSERT OR IGNORE INTO daily_chores(owner,day) VALUES(?,?)", user.id, day);
+      const row = sql.exec<{ completed: number; step: number; touched: number; reward: number }>(
+        "SELECT completed,step,touched,reward FROM daily_chores WHERE owner=? AND day=?", user.id, day
+      ).one();
+      const task = tasks[row.completed];
+      if (move?.day === day && task && move.task === task.id && move.step === row.step && now-row.touched >= 500) {
+        row.step++;
+        if (row.step === task.steps) {
+          row.completed++;
+          row.step = 0;
+          if (row.completed === tasks.length) row.reward = 1;
+        }
+        sql.exec("UPDATE daily_chores SET completed=?,step=?,touched=?,reward=? WHERE owner=? AND day=?",
+          row.completed, row.step, now, row.reward, user.id, day);
+      }
+      return row;
+    });
+    const pending = sql.exec<{ day: string }>("SELECT day FROM daily_chores WHERE owner=? AND reward=1 ORDER BY day LIMIT 3", user.id).toArray();
+    for (const item of pending) {
+      const grant = await this.env.BALAGAN_WALLET.fetch("https://wallet.internal/roamy-reward", {
+        method: "POST", body: JSON.stringify({ userId: user.id, game: "tiny-roamy", day: item.day }),
+      }).catch(() => null);
+      if (grant?.ok) {
+        sql.exec("UPDATE daily_chores SET reward=2 WHERE owner=? AND day=?", user.id, item.day);
+        if (item.day === day) state.reward = 2;
+      }
+    }
+    return json({ day, total:tasks.length, task:tasks[state.completed] ?? null, completed:state.completed, step:state.step, reward:state.reward });
+  }
+
   async fetch(request: Request): Promise<Response> {
-    const { user, route, room, letter, photoId } = await request.json<{
-      user: Person; route: string; room?: string; letter?: { body?: string; private?: boolean; photo?: string }; photoId?: number;
+    const { user, route, room, letter, photoId, move } = await request.json<{
+      user: Person; route: string; room?: string; letter?: { body?: string; private?: boolean; photo?: string }; photoId?: number; move?: { task?: string; step?: number; day?: string };
     }>();
     const sql = this.ctx.storage.sql;
+    if (route === "chores" || route === "chore") return this.chores(user, move);
     if (route === "join") {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
       sql.exec(`INSERT INTO rooms VALUES (?,?,?,1)
@@ -84,8 +129,8 @@ export default {
     if (url.pathname.startsWith("/auth/")) return await gameAuth(request, env, "tiny-roamy") ?? json({ error: "Unknown route." }, 404);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     const route = url.pathname.slice(5);
-    const send = route === "send";
-    if (!["join", "visit", "letters", "send", "photo"].includes(route)) return json({ error: "Unknown route." }, 404);
+    const send = route === "send" || route === "chore";
+    if (!["join", "visit", "letters", "send", "photo", "chores", "chore"].includes(route)) return json({ error: "Unknown route." }, 404);
     if (request.method !== (send ? "POST" : "GET")) return json({ error: "Method not allowed." }, 405);
     if (send && request.headers.get("Origin") !== url.origin) return json({ error: "Invalid origin." }, 403);
     const user = await gameUser(request, env, "tiny-roamy");
@@ -98,7 +143,7 @@ export default {
     }
     return env.ROOMS.get(env.ROOMS.idFromName("directory")).fetch("https://rooms.internal/", {
       method: "POST",
-      body: JSON.stringify({ user, route, room: url.searchParams.get("room"), letter, photoId: Number(url.searchParams.get("id")) }),
+      body: JSON.stringify({ user, route, room: url.searchParams.get("room"), letter, move: route === "chore" ? letter : undefined, photoId: Number(url.searchParams.get("id")) }),
     });
   },
 };

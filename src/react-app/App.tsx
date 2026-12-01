@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import "./App.css";
+import type { Task } from "../daily-tasks";
 import { RoomScene } from "./RoomScene";
 
 type Room = { owner: string; name: string; seed: number; layout_version: number };
 type Letter = { id: number; author: string; body: string; private: number; photo: number };
+type Journal = { day:string; total:number; task:Task|null; completed:number; step:number; reward:number };
+const actions: Record<string,string> = {
+  fold:'Fold a garment',sort:'Match socks',slice:'Cut a slice',polish:'Polish a section',
+  stir:'Stir the pot',wipe:'Wipe a section',smooth:'Smooth the quilt',fluff:'Fluff a pillow',
+  stack:'Stack a cushion',dust:'Dust a cushion',pin:'Pin a decoration',paint:'Paint a stroke',
+};
 type RoomResult = { room: Room | null; viewer: string };
 
 async function api<T>(route: string, room?: string, body?: unknown): Promise<T> {
@@ -21,6 +28,8 @@ export default function App() {
   const [letters, setLetters] = useState<Letter[]>([]);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [journal,setJournal]=useState<Journal>();
+  const [station,setStation]=useState('');
   const [photo, setPhoto] = useState('');
   const [text, setText] = useState('');
   const [onlyOwner, setOnlyOwner] = useState(false);
@@ -32,15 +41,25 @@ export default function App() {
     let live = true;
     api<RoomResult>('join').then(result => {
       if (live) { setPlace(result); setHome(result); }
-    }).catch(error => { if (live) setNotice(error.message); });
+      return api<Journal>('chores');
+    }).then(result=>{if(live)setJournal(result);}).catch(error => { if (live) setNotice(error.message); });
     return () => { live = false; };
   }, []);
+
+  async function work() {
+    if (!journal?.task || guest || journal.task.station !== station || busy) return;
+    setBusy(true);
+    try {
+      setJournal(await api<Journal>('chore', undefined, {task:journal.task.id,step:journal.step,day:journal.day}));
+    } catch (error) { setNotice((error as Error).message); }
+    finally { setBusy(false); }
+  }
 
   async function visit() {
     setBusy(true);
     try {
       const result = await api<RoomResult>('visit', room?.owner);
-      if (result.room) { board.current?.close(); setPlace(result); setPhoto(''); setNotice(''); }
+      if (result.room) { board.current?.close(); setPlace(result); setStation(''); setPhoto(''); setNotice(''); }
       else setNotice('There is no other room to visit yet.');
     } catch (error) { setNotice((error as Error).message); }
     finally { setBusy(false); }
@@ -79,10 +98,23 @@ export default function App() {
       <h2>{guest ? room.name + '’s room' : 'Your room'}</h2>
       <nav aria-label="Room actions">
         <button disabled={busy} onClick={visit}>Visit another room</button>
-        {guest && <button onClick={() => { board.current?.close(); setPlace(home); setPhoto(''); setNotice(''); }}>Go home</button>}
+        {guest && <button onClick={() => { board.current?.close(); setPlace(home); setStation(''); setPhoto(''); setNotice(''); }}>Go home</button>}
         <button disabled={busy} onClick={showBoard}>Open letter board</button>
       </nav>
-      <RoomScene key={room.owner} seed={room.seed} onBoard={showBoard} onPostcard={guest ? image => {setPhoto(image);void showBoard();} : undefined} />
+      <RoomScene key={room.owner} seed={room.seed} onBoard={showBoard} onStation={setStation}
+        chore={!guest && journal?.task && journal.task.station === station ? {label:actions[journal.task.action],run:work,busy} : undefined}
+        onPostcard={guest ? image => {setPhoto(image);void showBoard();} : undefined} />
+      {!guest && journal && <section className="journal" aria-label="Daily chores">
+        <h2>Daily chores</h2>
+        <p>{journal.completed} of {journal.total} done · Finish the list to earn 15 Balagan tokens.</p>
+        <progress value={journal.completed} max={journal.total} aria-label="Daily chores completed" />
+        {journal.task ? <>
+          <h3>{journal.task.label}</h3>
+          <p>Go to the {journal.task.station.toLowerCase()} · {journal.step} of {journal.task.steps} steps</p>
+          <button onClick={work} disabled={busy || journal.task.station !== station}>{actions[journal.task.action]}</button>
+        </> : <p role="status">{journal.reward===2?'15 tokens added to your Balagan wallet.':'All done. Your wallet credit is pending.'}</p>}
+        <button disabled={busy} onClick={()=>api<Journal>('chores').then(setJournal).catch(error=>setNotice(error.message))}>Refresh chores</button>
+      </section>}
       <dialog ref={board} aria-labelledby="letters-title">
         <button className="close" onClick={() => board.current?.close()}>Close</button>
         <h2 id="letters-title">Letter board</h2>

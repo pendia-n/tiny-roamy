@@ -16,7 +16,7 @@
 	"upload_source_maps": true,
     "workers_dev": false,
     "routes": [{"pattern":"tiny-roamy.balagan.live","custom_domain":true}],
-    "services": [{"binding":"BALAGAN","service":"balagan"}],
+    "services": [{"binding":"BALAGAN","service":"balagan"},{"binding":"BALAGAN_WALLET","service":"balagan-game-wallet"}],
     "durable_objects": {"bindings":[{"name":"ROOMS","class_name":"RoomDirectory"}]},
     "migrations":[{"tag":"v1","new_sqlite_classes":["RoomDirectory"]}],
 	"assets": {

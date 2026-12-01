@@ -13,16 +13,18 @@ const roomPieces: Piece[] = [
 ];
 const moves = [['↑','KeyW'],['←','KeyA'],['↓','KeyS'],['→','KeyD']] as const;
 
-export function RoomScene({seed, onBoard, onPostcard}: {seed:number; onBoard:()=>void; onPostcard?:(image:string)=>void}) {
+export function RoomScene({seed, onBoard, onPostcard, onStation, chore}: {seed:number; onBoard:()=>void; onPostcard?:(image:string)=>void; onStation?:(station:string)=>void; chore?:{label:string;run:()=>void;busy:boolean}}) {
   const takePhoto=useRef<(()=>string)|null>(null);
   const panel=useRef<HTMLDivElement>(null);
   const keys=useRef(new Set<string>());
   const cameraMode=useRef(false);
+  const choreAction=useRef(chore);
+  const stationAction=useRef(onStation);
   const boardAction=useRef(onBoard);
   const [first,setFirst]=useState(false);
   const [nearBoard,setNearBoard]=useState(false);
   const [unavailable,setUnavailable]=useState(false);
-  useEffect(()=>{boardAction.current=onBoard;},[onBoard]);
+  useEffect(()=>{boardAction.current=onBoard;stationAction.current=onStation;choreAction.current=chore;},[onBoard,onStation,chore]);
   useEffect(()=>{
     const host=panel.current!;
     let renderer:T.WebGLRenderer;
@@ -115,7 +117,10 @@ export function RoomScene({seed, onBoard, onPostcard}: {seed:number; onBoard:()=
       if(!active.has(event.code))return;
       event.preventDefault();
       pressed.add(event.code);
-      if(event.code==='KeyE'&&around&&!event.repeat)boardAction.current();
+      if(event.code==='KeyE'&&!event.repeat){
+        if(choreAction.current && !choreAction.current.busy)choreAction.current.run();
+        else if(around)boardAction.current();
+      }
     };
     const offKey=(event:KeyboardEvent)=>pressed.delete(event.code);
     const blur=()=>pressed.clear();
@@ -130,6 +135,7 @@ export function RoomScene({seed, onBoard, onPostcard}: {seed:number; onBoard:()=
     });resize.observe(host);
     const blocked=(x:number,z:number)=>Math.abs(x)>W/2-.23||Math.abs(z)>D/2-.26||
       pieces.some(piece=>Math.abs(x-piece.x)<piece.w/2+.13&&Math.abs(z-piece.z)<piece.d/2+.13);
+    let station="";
     const board=pieces.find(piece=>piece.kind==='Letter board')!;
     takePhoto.current=()=>{
       renderer.render(scene,camera);
@@ -160,6 +166,11 @@ export function RoomScene({seed, onBoard, onPostcard}: {seed:number; onBoard:()=
       legs.forEach((leg,i)=>leg.rotation.x=Math.sin(now*.013+i*Math.PI)*walking*.25);
       const wanted=Math.hypot(position.x-board.x,position.z-board.z)<1.17;
       if(wanted!==around){around=wanted;setNearBoard(wanted);}
+      const closest=pieces.find(piece=>Math.hypot(
+        Math.max(0,Math.abs(position.x-piece.x)-piece.w*.5),
+        Math.max(0,Math.abs(position.z-piece.z)-piece.d*.5),
+      )<.48)?.kind??"";
+      if(closest!==station){station=closest;stationAction.current?.(station);}
       avatar.visible=!cameraMode.current;
       const third=!cameraMode.current;
       const distance=third?1.95:.015;
@@ -190,8 +201,9 @@ export function RoomScene({seed, onBoard, onPostcard}: {seed:number; onBoard:()=
         onPointerUp={()=>keys.current.delete(code)} onLostPointerCapture={()=>keys.current.delete(code)}>{label}</button>)}
       <button onClick={()=>{cameraMode.current=!cameraMode.current;setFirst(cameraMode.current);}}>{first?'Third person':'First person'}</button>
       {onPostcard&&!unavailable&&<button onClick={()=>{const image=takePhoto.current?.();if(image)onPostcard(image);}}>Take a postcard photo</button>}
+      {chore&&<button disabled={chore.busy} onClick={chore.run}>{chore.label}</button>}
       {nearBoard&&<button onClick={()=>boardAction.current()}>Read letters</button>}
     </div>
-    <p>Move with WASD or the arrows. Drag to look around. Press E at the letter board.</p>
+    <p>Move with WASD or the arrows. Drag to look around. Press E to do a nearby chore or read the letter board.</p>
   </section>;
 }

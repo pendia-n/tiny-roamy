@@ -5,6 +5,7 @@ declare namespace Cloudflare {
 	interface Env {
 		ROOMS: DurableObjectNamespace<import("./src/worker/index").RoomDirectory>;
 		BALAGAN: Fetcher /* balagan */;
+	BALAGAN_WALLET: Fetcher /* balagan-game-wallet */;
 		ASSETS: Fetcher;
 	}
 }

@@ -14,3 +14,7 @@
 .room-controls{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.7rem;touch-action:none}
 
 .postcard { display: block; width: min(100%, 24rem); border-radius: .7rem; margin-block: .6rem; }
+
+.journal { margin-block: 1rem; padding: 1rem; background: #fff7e2; border-radius: .8rem; }
+.journal progress { width: min(100%, 22rem); }
+.journal button { margin: .25rem .5rem .25rem 0; }
