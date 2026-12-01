@@ -4,6 +4,9 @@ export const furniture = [
   { id: "stove", name: "Stove", cost: 90 }, { id: "basket", name: "Laundry basket", cost: 40 },
   { id: "board", name: "Letter board", cost: 35 }, { id: "rug", name: "Rug", cost: 45 },
   { id: "lamp", name: "Lamp", cost: 50 }, { id: "plant", name: "Planter", cost: 45 },
+  { id: "painting", name: "Landscape painting", cost: 45 },
+  { id: "vase", name: "Ceramic vase", cost: 55 },
+  { id: "david", name: "King David sculpture", cost: 125 },
 ] as const;
 export type Furniture = typeof furniture[number]["id"];
 export type Furnishings = Partial<Record<Furniture,number>>;

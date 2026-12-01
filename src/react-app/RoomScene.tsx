@@ -89,6 +89,27 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, chore, furnishi
     item(0x284450,tvX,1.78,tvZ+tvMount+.13,screenWidth,.61,.06);
     if(tvStyle>=0)item(0x91b6b5,tvX-.23,1.9,tvZ+tvMount+.17,.21,.115,.013);
 
+    if((furnishings?.painting??-1)>=0){
+      const x=2,z=-D/2+.19;
+      item(color('painting',0x936748),x,1.66,z,1.42,.94,.13,scene,scalloped('painting')?sphere:geometry);
+      item(0xa6c8bc,x,1.66,z+.08,1.08,.64,.04);
+      for(let i=0;i<3;i++)item([0x689183,0xd4ac74,0x557c70][i]!,x+(i-1)*.21,1.57+i*.065,z+.11,.47,.23,.034,scene,sphere);
+    }
+    if((furnishings?.vase??-1)>=0){
+      const x=-1.05,z=-D/2+.69;
+      item(color('vase',0xb75948),x,.29,z,.37,.53,.37,scene,sphere);
+      item(color('vase',0xb75948),x,.51,z,scalloped('vase')?.24:.16,.17,.18,scene,sphere);
+      for(let i=0;i<4;i++)item(0x719557,x+(i-1.5)*.084,.65+i*.023,z,.075,.28,.078,scene,sphere).rotation.z=(i-1.5)*.31;
+    }
+    if((furnishings?.david??-1)>=0){
+      const x=W/2-.63,z=-D/2+.64, stone=color('david',0xc4b099);
+      item(0x6e625b,x,.25,z,.58,.5,.5);
+      item(stone,x,.77,z,.23,.62,.20,scene,sphere);
+      item(stone,x,1.12,z,.17,.23,.17,scene,sphere);
+      item(stone,x,1.225,z,.19,.075,.165);
+      if(scalloped('david'))item(stone,x+.18,.79,z,.085,.38,.085,scene,sphere);
+      else item(stone,x-.14,.75,z,.095,.34,.085,scene,sphere);
+    }
     const marker=new T.Group();
     for(const piece of pieces){
       const {x,z,w,d,h,kind}=piece;
@@ -110,10 +131,18 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, chore, furnishi
       const accent=color(slot,palette[(seed+Math.round(Math.abs(z)*4))%palette.length]!);
       const finish=scalloped(slot)?sphere:geometry;
       if(kind==='Sofa'){
-        item(accent,x,.32,z,w,.46,d);item(accent,x,.78,z-d*.38,w,.56,.30,scene,finish);
-        for(const side of [-1,1]){
-          item(accent,x+side*w*.43,.56,z,.45,.53,d,scene,finish);
-          item(0xf3cb8b,x+side*.63,.58,z+.16,1.16,.19,d*.66);
+        if(scalloped('sofa')){
+          item(accent,x,.32,z,w,.46,d);
+          for(const side of [-1,0,1])item(accent,x+side*.85,.83,z-d*.32,1.08,.75,.49,scene,sphere);
+          item(accent,x+w*.35,.43,z+.39,.85,.39,1.38);
+          item(0xf3cb8b,x-.45,.55,z+.12,1.64,.18,.89);
+          item(0xffdfae,x+.9,.66,z+.16,.5,.5,.23,scene,sphere);
+        } else {
+          item(accent,x,.32,z,w,.46,d);item(accent,x,.78,z-d*.38,w,.56,.30);
+          for(const side of [-1,1]){
+            item(accent,x+side*w*.43,.56,z,.36,.53,d);
+            item(0xf3cb8b,x+side*.63,.58,z+.16,1.16,.19,d*.66);
+          }
         }
       } else if(kind==='Bed'){
         item(0x8c644c,x,.21,z,w,.4,d);

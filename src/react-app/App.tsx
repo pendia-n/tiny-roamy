@@ -154,21 +154,31 @@ export default function App() {
       <dialog ref={stylesPanel} aria-labelledby="style-caption">
         <button className="close" onClick={()=>stylesPanel.current?.close()}>Close</button>
         <h2 id="style-caption">Furnish your room</h2>
-        <p>Furniture replaces the piece in your room. Switch between styles you own for free.</p>
-        <label>Furniture <select value={slot} onChange={event=>setSlot(event.target.value as typeof slot)}>
-          {furniture.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></label>
-        <label>Style <select value={style} onChange={event=>setStyle(Number(event.target.value))}>
-          {styles.flatMap((shape,i)=>palettes.map((palette,j)=>{
-            const number=i*6+j;
-            return <option key={number} value={number}>{shape} · {palette.name}{ownsStyle(custom?.owned??[],slot,number)?' (owned)':''}</option>;
-          }))}
-        </select></label>
-        <p>{room.furnishings?.[slot]===style?'Equipped':alreadyOwned?'In your collection':selectedItem.cost+' Balagan tokens'}</p>
-        <button disabled={busy||room.furnishings?.[slot]===style} onClick={()=>void customize('furnish',{slot,style})}>
-          {alreadyOwned?'Equip style':'Buy and equip'}
-        </button>
-        <button disabled={busy||(room.furnishings?.[slot]??-1)<0} onClick={()=>void customize('furnish',{slot,style:-1})}>Equip original</button>
+        <p>Room Shop</p>
+        <div className="store-grid" aria-label="Shop catalog">
+          {furniture.map(item=><button type="button" className="store-item" key={item.id} aria-pressed={slot===item.id}
+            onClick={()=>{setSlot(item.id);setStyle(0);setNotice('');}}>
+            <span className={'store-art store-'+item.id} aria-hidden="true"><i /></span>
+            <strong>{item.name}</strong><small>{item.cost} tokens</small>
+          </button>)}
+        </div>
+        <section className="store-detail" aria-label="Customize the item before buying">
+          <h3>{selectedItem.name}</h3>
+          <fieldset><legend>Shape</legend>
+            {styles.map((shape,i)=><button type="button" key={shape} aria-pressed={Math.floor(style/6)===i}
+              onClick={()=>setStyle(i*6+style%6)}>{shape}</button>)}
+          </fieldset>
+          <fieldset><legend>Color · {palettes[style%6].name}</legend>
+            {palettes.map((palette,i)=><button type="button" className="swatch" key={palette.name}
+              style={{background:'#'+palette.color.toString(16).padStart(6,'0')}} aria-label={palette.name}
+              aria-pressed={style%6===i} onClick={()=>setStyle(Math.floor(style/6)*6+i)} />)}
+          </fieldset>
+          <p>Each purchase keeps the shape and color you choose. Changing either creates a separate item.</p>
+          <button disabled={busy||room.furnishings?.[slot]===style} onClick={()=>void customize('furnish',{slot,style})}>
+            {room.furnishings?.[slot]===style?'Equipped':alreadyOwned?'Equip owned item':'Buy for '+selectedItem.cost+' tokens'}
+          </button>
+          <button disabled={busy||(room.furnishings?.[slot]??-1)<0} onClick={()=>void customize('furnish',{slot,style:-1})}>Equip original</button>
+        </section>
         <h3>Your avatar</h3>
         <p>Change your look for free.</p>
         <div className="look-options">

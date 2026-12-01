@@ -23,3 +23,20 @@
 dialog select { max-width:100%; margin:.3rem; padding:.35rem; }
 .roamy header h1 {display:flex;align-items:center;gap:.55rem;margin:0;}
 .roamy header img {border-radius:.5rem;}
+
+.store-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr));gap:.5rem;}
+.roamy .store-item {display:grid;text-align:left;gap:.22rem;background:#fff9eb;padding:.45rem;min-width:0;}
+.roamy .store-item[aria-pressed=true],.store-detail button[aria-pressed=true] {outline:2px solid #485d51;outline-offset:1px;}
+.store-art {display:grid;place-items:center;min-height:3.3rem;background:#e8e2c7;border-radius:.35rem;color:#467b6b;}
+.store-art i {display:block;width:52%;height:1.55rem;background:currentColor;border-radius:.5rem;box-shadow:0 .2rem #223d3590;}
+.store-sofa i {border:solid #92a687;border-width:.47rem .22rem .2rem;}
+.store-tv i {border:.25rem solid #a87d5c;background:#293f48;border-radius:.14rem;}
+.store-bed i {border-top:.55rem solid #fff3d4;transform:skew(-12deg);}
+.store-table i,.store-rug i {height:.67rem;transform:skew(-18deg);}
+.store-stove i,.store-board i,.store-painting i {border:.25rem solid #b98c65;background:#899965;}
+.store-lamp i,.store-vase i,.store-plant i,.store-david i {width:23%;border-radius:50% 50% 30% 30%;color:#95766b;}
+.store-david i {border-radius:70% 70% 20% 20%;box-shadow:0 .25rem #7b6358;}
+.store-detail {background:#f7ecd5;padding:.75rem;margin-block:.8rem;border-radius:.6rem;}
+.store-detail fieldset {border:0;padding:0;margin:.35rem 0;}
+.store-detail button {margin:.3rem .4rem .3rem 0;}
+.roamy button.swatch {height:2rem;width:2rem;min-width:2rem;padding:0;border-radius:50%;}
