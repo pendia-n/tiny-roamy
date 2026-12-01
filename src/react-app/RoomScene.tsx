@@ -16,7 +16,7 @@ const roomPieces: Piece[] = [
 ];
 const moves = [['↑','KeyW'],['←','KeyA'],['↓','KeyS'],['→','KeyD']] as const;
 
-export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, chore, furnishings, lookStyle}: {seed:number; onBoard:()=>void; onPostcard?:(image:string)=>void; onStation?:(station:string)=>void; targetStation?:string; chore?:{label:string;run:()=>void;busy:boolean}; furnishings?:Furnishings; lookStyle:Look}) {
+export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, chore, furnishings, lookStyle}: {seed:number; onBoard:()=>void; onPostcard?:(image:string)=>void; onStation?:(station:string)=>void; targetStation?:string; chore?:{label:string;action:string;step:number;run:()=>void;busy:boolean}; furnishings?:Furnishings; lookStyle:Look}) {
   const takePhoto=useRef<(()=>string)|null>(null);
   const savedPosition=useRef({x:0,z:2.3,yaw:0});
   const panel=useRef<HTMLDivElement>(null);
@@ -49,6 +49,9 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const shifted=seed>>>7;
     const W=11+(seed%3)*.65,D=9+(shifted%3)*.5;
     const orientation=(seed&1) ? 1 : -1;
+    let fruitModel:T.Group|undefined, blade:T.Group|undefined;
+    const slices:T.Object3D[]=[];
+    const boardTarget=new T.Vector3(), cuttingCamera=new T.Vector3();
     const pieces=roomPieces.map((piece,index)=>({...piece,x:piece.x*orientation+(index===5?0:((seed>>>(index*3))%5-2)*.11),z:piece.z+(index===5?0:((seed>>>(index*2+9))%5-2)*.11)}));
     const geometry=new RoundedBoxGeometry(1,1,1,2,.075);
     const sphere=new T.SphereGeometry(1,14,9);
@@ -154,7 +157,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       } else if(kind==='Table'){
         item(color("table",0x8e5e3d),x,.91,z,w,.16,d,scene,finish);
         for(const dx of [-.7,.7])for(const dz of [-.47,.47])item(0x866044,x+dx,.41,z+dz,.12,.82,.12);
-        const fruit=new T.Group();fruit.position.set(x+.29,1.12,z+.13);scene.add(fruit);
+        const fruit=new T.Group();fruit.position.set(x+.29,1.12,z+.13);scene.add(fruit);fruitModel=fruit;boardTarget.copy(fruit.position);
         const profile=[new T.Vector2(0,-.155),new T.Vector2(.11,-.18),new T.Vector2(.25,-.11),
           new T.Vector2(.285,.02),new T.Vector2(.264,.135),new T.Vector2(.17,.18),new T.Vector2(.07,.135),new T.Vector2(0,.122)];
         const peel=new T.LatheGeometry(profile,32);
@@ -171,8 +174,17 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         item(0x634331,.012,.126,0,.023,.12,.026,fruit).rotation.z=-.22;
         item(0x698a45,.073,.173,.013,.12,.023,.045,fruit,sphere).rotation.z=.28;
         item(0x99654c,x+.27,1.016,z+.12,.73,.038,.49,scene,finish);
-        item(0x8e9ba0,x+.02,1.052,z+.28,.23,.016,.063);
-        item(0x47362b,x-.142,1.053,z+.28,.12,.034,.054);
+        blade=new T.Group();scene.add(blade);blade.position.set(x+.02,1.052,z+.28);
+        item(0x8e9ba0,0,0,0,.23,.016,.063,blade);
+        item(0x47362b,-.162,.001,0,.12,.034,.054,blade);
+        for(let slice=0;slice<4;slice++){
+          const piece=new T.Group();scene.add(piece);piece.visible=false;
+          piece.position.set(x+.05+slice*.11,1.063,z+.31);
+          const skin=item(0xb83327,0,0,0,.119,.052,.082,piece,sphere);
+          skin.rotation.y=slice*.33;
+          item(0xffdf9f,0,.012,0,.103,.038,.071,piece,sphere);
+          slices.push(piece);
+        }
         fruit.userData.dispose=()=>{peel.dispose();apple.material.dispose();};
       } else if(kind==='Stove'){
         item(color("stove",0xf1daba),x,h*.5,z,w,h,d);
@@ -222,16 +234,50 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       event.preventDefault();
       pressed.add(event.code);
       if(event.code==='KeyE'&&!event.repeat){
-        if(choreAction.current && !choreAction.current.busy)choreAction.current.run();
+        if(choreAction.current && !choreAction.current.busy && choreAction.current.action!=='slice')choreAction.current.run();
         else if(around)boardAction.current();
       }
     };
+    let keyboardCut=false;
+    const onCutKey=(event:KeyboardEvent)=>{
+      if(event.code!=='Space'||choreAction.current?.action!=='slice'||choreAction.current.busy)return;
+      if(event.target instanceof HTMLElement&&event.target.closest('button,input,textarea,select,dialog'))return;
+      event.preventDefault();
+      if(event.repeat)return;
+      keyboardCut=true;
+    };
+    const offCutKey=(event:KeyboardEvent)=>{
+      if(event.code!=='Space'||!keyboardCut)return;
+      keyboardCut=false;
+      if(choreAction.current?.action==='slice'&&!choreAction.current.busy)choreAction.current.run();
+    };
+    window.addEventListener('keydown',onCutKey);
+    window.addEventListener('keyup',offCutKey);
     const offKey=(event:KeyboardEvent)=>pressed.delete(event.code);
     const blur=()=>pressed.clear();
     const canvas=renderer.domElement;
-    canvas.addEventListener('pointerdown',event=>{drag=event.clientX;canvas.setPointerCapture(event.pointerId);});
-    canvas.addEventListener('pointermove',event=>{if(drag!==null){yaw-=(event.clientX-drag)*.009;drag=event.clientX;}});
-    for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,()=>{drag=null;});
+    let cutPointer:number|null=null,cutStart=0,cutProgress=0,cutAt=0;
+    canvas.addEventListener('pointerdown',event=>{
+      canvas.setPointerCapture(event.pointerId);
+      if(choreAction.current?.action==='slice'&&!choreAction.current.busy){
+        cutPointer=event.pointerId;cutStart=event.clientX;cutProgress=0;
+      }else drag=event.clientX;
+    });
+    canvas.addEventListener('pointermove',event=>{
+      if(cutPointer===event.pointerId){
+        cutProgress=Math.min(1,Math.abs(event.clientX-cutStart)/Math.max(45,canvas.clientWidth*.17));
+        return;
+      }
+      if(drag!==null){yaw-=(event.clientX-drag)*.009;drag=event.clientX;}
+    });
+    canvas.addEventListener('pointerup',event=>{
+      if(cutPointer===event.pointerId && cutProgress>=1 && !choreAction.current?.busy){
+        cutAt=performance.now();choreAction.current?.run();
+      }
+      cutPointer=null;cutProgress=0;drag=null;
+    });
+    for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,()=>{drag=null;cutPointer=null;cutProgress=0;});
+
     window.addEventListener('keydown',onKey);window.addEventListener('keyup',offKey);window.addEventListener('blur',blur);
     const resize=new ResizeObserver(()=>{
       const w=host.clientWidth,h=host.clientHeight;
@@ -291,6 +337,18 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       if(initial)camera.position.copy(eye);
       camera.position.lerp(eye,1-Math.exp(-11*dt));
       camera.lookAt(look);
+      const slicing=choreAction.current?.action==='slice';
+      const progress=slicing?choreAction.current?.step??0:0;
+      if(fruitModel)fruitModel.scale.setScalar(1-progress*.13);
+      slices.forEach((slice,index)=>slice.visible=Boolean(slicing&&index<progress));
+      if(blade&&slicing){
+        const stroke=keyboardCut?1:Math.max(cutProgress,Math.max(0,1-(now-cutAt)/320));
+        blade.position.set(boardTarget.x-.31+stroke*.37,boardTarget.y+.15-stroke*.2,boardTarget.z+.05);
+        blade.rotation.z=-stroke*.36;
+        const framing=cuttingCamera.set(boardTarget.x+.42,boardTarget.y+.67,boardTarget.z+.82);
+        camera.position.lerp(framing,1-Math.exp(-7*dt));
+        camera.lookAt(boardTarget);
+      }
       renderer.render(scene,camera);
       frame=requestAnimationFrame(draw);
     }
@@ -300,6 +358,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       takePhoto.current=null;
       cancelAnimationFrame(frame);resize.disconnect();pressed.clear();
       window.removeEventListener('keydown',onKey);window.removeEventListener('keyup',offKey);window.removeEventListener('blur',blur);
+      window.removeEventListener("keydown",onCutKey);window.removeEventListener("keyup",offCutKey);
       scene.traverse(object=>object.userData.dispose?.());
       geometry.dispose();sphere.dispose();materials.forEach(material=>material.dispose());renderer.dispose();canvas.remove();
     };
@@ -314,7 +373,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         onPointerUp={()=>keys.current.delete(code)} onLostPointerCapture={()=>keys.current.delete(code)}>{label}</button>)}
       <button onClick={()=>{cameraMode.current=!cameraMode.current;setFirst(cameraMode.current);}}>{first?'Third person':'First person'}</button>
       {onPostcard&&!unavailable&&<button onClick={()=>{const image=takePhoto.current?.();if(image)onPostcard(image);}}>Take a postcard photo</button>}
-      {chore&&<button disabled={chore.busy} onClick={chore.run}>{chore.label}</button>}
+      {chore?.action==='slice'&&<p role="status">Drag across the cutting board, or press and release Space.</p>}
+      {chore&&chore.action!=='slice'&&<button disabled={chore.busy} onClick={chore.run}>{chore.label}</button>}
       {nearBoard&&<button onClick={()=>boardAction.current()}>Read letters</button>}
     </div>
     <p>Move with WASD or the arrows. Drag to look around. Press E to do a nearby chore or read the letter board.</p>

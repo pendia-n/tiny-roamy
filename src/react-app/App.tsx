@@ -140,7 +140,7 @@ export default function App() {
         <button onClick={toggleMusic} aria-pressed={music}>{music?'Mute music':'Play music'}</button>
       </nav>
       <RoomScene key={room.owner} seed={room.seed} furnishings={room.furnishings} lookStyle={look} onBoard={showBoard} targetStation={journal?.task?.station} onStation={setStation}
-        chore={!guest && journal?.task && journal.task.station === station ? {label:actions[journal.task.action],run:work,busy} : undefined}
+        chore={!guest && journal?.task && journal.task.station === station ? {label:actions[journal.task.action],action:journal.task.action,step:journal.step,run:work,busy} : undefined}
         onPostcard={guest ? image => {setPhoto(image);void showBoard();} : undefined} />
       {!guest && journal && <section className="journal" aria-label="Daily chores">
         <h2>Daily chores</h2>
@@ -149,7 +149,7 @@ export default function App() {
         {journal.task ? <>
           <h3>{journal.task.label}</h3>
           <p>{station===journal.task.station ? "Ready at" : "Move closer to"} the {journal.task.station.toLowerCase()} · {journal.step} of {journal.task.steps} steps</p>
-          <button onClick={work} disabled={busy || journal.task.station !== station}>{actions[journal.task.action]}</button>
+          {journal.task.action!=='slice'&&<button onClick={work} disabled={busy || journal.task.station !== station}>{actions[journal.task.action]}</button>}
         </> : <p role="status">{journal.reward===2?'15 tokens added to your Balagan wallet.':'All done. Your wallet credit is pending.'}</p>}
         <button disabled={busy} onClick={()=>api<Journal>('chores').then(setJournal).catch(error=>setNotice(error.message))}>Refresh chores</button>
       </section>}
