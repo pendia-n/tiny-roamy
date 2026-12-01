@@ -16,7 +16,7 @@ const roomPieces: Piece[] = [
 ];
 const moves = [['↑','KeyW'],['←','KeyA'],['↓','KeyS'],['→','KeyD']] as const;
 
-export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, chore, furnishings, lookStyle}: {seed:number; onBoard:()=>void; onPostcard?:(image:string)=>void; onStation?:(station:string)=>void; targetStation?:string; chore?:{label:string;action:string;step:number;run:()=>void;busy:boolean}; furnishings?:Furnishings; lookStyle:Look}) {
+export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, chore, furnishings, lookStyle}: {seed:number; onBoard:()=>void; onPostcard?:(image:string)=>void; onStation?:(station:string)=>void; targetStation?:string; chore?:{label:string;action:string;item?:string;step:number;run:()=>void;busy:boolean}; furnishings?:Furnishings; lookStyle:Look}) {
   const takePhoto=useRef<(()=>string)|null>(null);
   const savedPosition=useRef({x:0,z:2.3,yaw:0});
   const panel=useRef<HTMLDivElement>(null);
@@ -54,6 +54,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const orientation=(seed&1) ? 1 : -1;
     let fruitModel:T.Group|undefined, blade:T.Group|undefined;
     const slices:T.Object3D[]=[];
+    const foods=new Map<string,T.Group>();
     const boardTarget=new T.Vector3(), cuttingCamera=new T.Vector3(), stepPosition=new T.Vector3();
     const pieces=roomPieces.map((piece,index)=>({...piece,x:piece.x*orientation+(index===5?0:((seed>>>(index*3))%5-2)*.11),z:piece.z+(index===5?0:((seed>>>(index*2+9))%5-2)*.11)}));
     const geometry=new RoundedBoxGeometry(1,1,1,2,.075);
@@ -168,7 +169,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         }
         item(color("table",0x8e5e3d),x,.91,z,w,.16,d,scene,finish);
         for(const dx of [-.7,.7])for(const dz of [-.47,.47])item(0x866044,x+dx,.41,z+dz,.12,.82,.12);
-        const fruit=new T.Group();fruit.position.set(x+.29,1.12,z+.13);scene.add(fruit);fruitModel=fruit;boardTarget.copy(fruit.position);
+        const fruit=new T.Group();fruit.position.set(x+.29,1.12,z+.13);scene.add(fruit);fruitModel=fruit;foods.set('apple',fruit);boardTarget.copy(fruit.position);
         const profile=[new T.Vector2(0,-.155),new T.Vector2(.11,-.18),new T.Vector2(.25,-.11),
           new T.Vector2(.285,.02),new T.Vector2(.264,.135),new T.Vector2(.17,.18),new T.Vector2(.07,.135),new T.Vector2(0,.122)];
         const peel=new T.LatheGeometry(profile,32);
@@ -184,6 +185,21 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         apple.scale.setScalar(.68);fruit.add(apple);
         item(0x634331,.012,.126,0,.023,.12,.026,fruit).rotation.z=-.22;
         item(0x698a45,.073,.173,.013,.12,.023,.045,fruit,sphere).rotation.z=.28;
+        const banana=new T.Group();banana.position.copy(fruit.position);scene.add(banana);foods.set('banana',banana);
+        const curve=new T.CatmullRomCurve3([
+          new T.Vector3(-.25,.04,-.04),new T.Vector3(-.13,-.03,.04),new T.Vector3(.05,-.028,.07),new T.Vector3(.2,.04,.01),new T.Vector3(.25,.095,-.08)
+        ]);
+        const peelShape=new T.TubeGeometry(curve,24,.059,7,false);
+        const bananaSkin=new T.Mesh(peelShape,new T.MeshStandardMaterial({color:0xe9b936,roughness:.65}));banana.add(bananaSkin);
+        for(const side of [0,1]){
+          const tip=curve.getPoint(side);item(0x645122,tip.x,tip.y+.012,tip.z,.041,.045,.04,banana,sphere);
+        }
+        banana.userData.dispose=()=>{peelShape.dispose();bananaSkin.material.dispose();};
+        const cake=new T.Group();cake.position.copy(fruit.position);scene.add(cake);foods.set('cake',cake);
+        for(let layer=0;layer<5;layer++){
+          item(layer%2?0xf9df9e:0xb76f41,0,layer*.059-.093,0,.39,.066,.31,cake,finish);
+        }
+        for(const dx of [-.12,0,.12])item(0xb83042,dx,.175,0,.065,.044,.067,cake,sphere);
         item(0x99654c,x+.27,1.016,z+.12,.73,.038,.49,scene,finish);
         blade=new T.Group();scene.add(blade);blade.position.set(x+.02,1.052,z+.28);
         item(0x8e9ba0,0,0,0,.23,.016,.063,blade);
@@ -362,7 +378,9 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
 
       const slicing=choreAction.current?.action==='slice';
       const progress=slicing?choreAction.current?.step??0:0;
-      if(fruitModel)fruitModel.scale.setScalar(1-progress*.13);
+      const chosen=slicing?choreAction.current?.item??'apple':'apple';
+      for(const [name,food] of foods){food.visible=name===chosen;if(food.visible)food.scale.setScalar(1-progress*.13);}
+      if(fruitModel&&chosen==='apple')fruitModel.scale.setScalar(1-progress*.13);
       slices.forEach((slice,index)=>slice.visible=Boolean(slicing&&index<progress));
       if(blade&&slicing){
         const stroke=keyboardCut?1:Math.max(cutProgress,Math.max(0,1-(now-cutAt)/320));

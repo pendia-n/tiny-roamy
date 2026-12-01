@@ -1,4 +1,4 @@
-export type Task = { id: string; label: string; station: string; action: string; steps: number };
+export type Task = { id: string; label: string; station: string; action: string; item?: 'apple'|'banana'|'cake'; steps: number };
 
 const chores: Omit<Task, "id">[] = [
   { station: "Laundry basket", action: "fold", label: "Fold the laundry and tuck it into the basket", steps: 3 },
@@ -39,5 +39,11 @@ export function dailyTasks(seed: number, day: string): Task[] {
       tasks.push({ ...task, id: task.action + "-" + tasks.length });
     }
   }
-  return tasks;
+  const food=([
+    {item:'apple',label:'Slice an apple for a snack'},
+    {item:'banana',label:'Slice a banana onto the cutting board'},
+    {item:'cake',label:'Cut the layer cake into slices'}
+  ] as const);
+  let next=(seed ^ Number(day.replace(/-/g,'')))>>>0;
+  return tasks.map(task=>task.action==='slice'?{...task,...food[next++%food.length]!}:task);
 }

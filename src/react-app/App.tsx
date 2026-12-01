@@ -140,7 +140,7 @@ export default function App() {
         <button onClick={toggleMusic} aria-pressed={music}>{music?'Mute music':'Play music'}</button>
       </nav>
       <RoomScene key={room.owner} seed={room.seed} furnishings={room.furnishings} lookStyle={look} onBoard={showBoard} targetStation={journal?.task?.station} onStation={setStation}
-        chore={!guest && journal?.task && journal.task.station === station ? {label:actions[journal.task.action],action:journal.task.action,step:journal.step,run:work,busy} : undefined}
+        chore={!guest && journal?.task && journal.task.station === station ? {label:actions[journal.task.action],action:journal.task.action,item:journal.task.item,step:journal.step,run:work,busy} : undefined}
         onPostcard={guest ? image => {setPhoto(image);void showBoard();} : undefined} />
       {!guest && journal && <section className="journal" aria-label="Daily chores">
         <h2>Daily chores</h2>
