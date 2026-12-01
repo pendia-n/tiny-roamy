@@ -50,3 +50,22 @@ dialog select { max-width:100%; margin:.3rem; padding:.35rem; }
 .room-waypoint{position:absolute;top:.7rem;left:.7rem;display:flex;align-items:center;gap:.45rem;background:#fff2cc;color:#3c3424;border:1px solid #a48b5f;border-radius:20px;padding:.26rem .63rem;font-weight:700;pointer-events:none}
 .room-waypoint span{display:inline-grid;place-items:center;width:1.2rem;height:1.2rem}
 .room-waypoint button{pointer-events:auto;font:inherit;min-height:32px;padding:.2rem .5rem;margin:0}
+
+.room-navigation:has(.chore-pad-card:not([hidden])){display:grid;grid-template-columns:minmax(0,1.8fr) minmax(240px,1fr);align-items:start;gap:14px}
+.chore-pad-card{background:#fef2dc;border:1px solid #c9ab7c;border-radius:13px;padding:14px}
+.chore-pad-card[hidden]{display:none}
+.chore-pad-card strong{line-height:1.28;display:block;font-size:1.1rem}
+.chore-pad-card p{margin:.48rem 0 .66rem;line-height:1.4}
+.chore-pad-card progress{display:block;width:100%;margin-top:.65rem;accent-color:#658769}
+.chore-pad{height:clamp(170px,34vh,280px);position:relative;overflow:hidden;border-radius:10px;border:1px solid #8e7656;background:radial-gradient(ellipse at 42% 50%,#f2dfb6,#c8aa79);touch-action:none;cursor:grab}
+.chore-pad canvas{display:none;width:100%;height:100%;object-fit:fill}
+.chore-pad[data-action=paint] canvas{display:block}
+.chore-pad[data-grabbing]{cursor:grabbing}
+.pad-target{position:absolute;left:50%;top:50%;width:48%;height:52%;border:1px dashed #7c6a48;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none}
+.chore-pad:is([data-action=wipe],[data-action=polish],[data-action=dust]) .pad-target{background:radial-gradient(ellipse,#905932ad,transparent 71%)}
+.pad-tool{position:absolute;left:var(--pad-x,37%);top:var(--pad-y,57%);width:32px;height:23px;border:1px solid #36554b;border-radius:6px;transform:translate(-50%,-50%);background:repeating-linear-gradient(45deg,#7ead90,#7ead90 2px,#95bda1 3px);pointer-events:none;box-shadow:0 2px 6px #352a2854}
+.chore-pad[data-action=paint] .pad-target{display:none}
+.chore-pad[data-action=paint] .pad-tool{width:7px;height:7px;border-radius:50%;background:#8c3256}
+.chore-pad[data-action=slice] .pad-tool{width:11px;height:39px;background:linear-gradient(#503d2e 28%,#e0e9e9 30%,#9fafaa 93%);border-radius:2px 2px 5px 5px}
+.chore-pad[data-action=stir] .pad-tool{width:11px;height:36px;border-radius:5px 5px 9px 9px;background:#a88150}
+@media (max-width:740px){.room-navigation:has(.chore-pad-card:not([hidden])){grid-template-columns:1fr;gap:9px}.room-navigation:has(.chore-pad-card:not([hidden])) .room-viewport{height:clamp(195px,37vh,320px)}.chore-pad{height:150px}}

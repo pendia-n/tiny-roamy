@@ -24,6 +24,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
   const savedPosition=useRef({x:0,z:2.3,yaw:0});
   const panel=useRef<HTMLDivElement>(null);
   const direction=useRef<HTMLSpanElement>(null);
+  const controlPad=useRef<HTMLDivElement>(null);
   const guide=useRef(false);
   const keys=useRef(new Set<string>());
   const cameraMode=useRef(false);
@@ -75,6 +76,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const naturalWood=grainTexture(seed);
     const upholstery=grainTexture(seed ^ 461, true);
     const marks:T.Mesh[]=[];
+    const stoveMarks:{root:T.Group;grease:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>}[]=[];
     const laundry:T.Group[]=[];
     const workProps=new Map<string,T.Group>();
     const cameras=new Map<string,T.Vector3>();
@@ -287,9 +289,39 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       } else if(kind==='Stove'){
         item(color("stove",0xf1daba),x,h*.5,z,w,h,d);
         cameras.set('Stove',new T.Vector3(x,h,z));
-        const wipe=staged('wipe',x-.29,h+.035,z+.28);
-        item(0x70a594,0,0,0,.23,.033,.17,wipe,finish);
-        for(let i=0;i<4;i++)item(0x94613a,i*.095-.14,.008,.23,.036,.018,.028,wipe,sphere);
+        const wipe=staged('wipe',x,h+.019,z);
+        const rag=item(0x70a594,0,.05,0,.24,.033,.18,wipe,finish);
+        rag.material.map=upholstery;
+        const clothCrease=item(0xb9dbbd,.047,.069,-.01,.04,.008,.15,rag);
+        clothCrease.rotation.y=.18;
+        const grimeCanvas=document.createElement('canvas');
+        grimeCanvas.width=grimeCanvas.height=128;
+        const wash=grimeCanvas.getContext('2d')!;
+        for(let i=0;i<32;i++){
+          const a=i*2.399,spread=9+(i%7)*4;
+          const px=64+Math.cos(a)*spread,py=64+Math.sin(a)*spread;
+          const stain=wash.createRadialGradient(px,py,0,px,py,17+i%8);
+          stain.addColorStop(0,i%5?'#7b3714b9':'#b97626bd');stain.addColorStop(.65,'#95532255');stain.addColorStop(1,'#aa791600');
+          wash.fillStyle=stain;
+          wash.fillRect(px-30,py-30,60,60);
+        }
+        const greaseMap=new T.CanvasTexture(grimeCanvas);greaseMap.colorSpace=T.SRGBColorSpace;
+        wipe.userData.dispose=()=>greaseMap.dispose();
+        for(const [i,[ox,oz]] of [[-.35,-.087],[.35,-.067],[-.28,.27],[.26,.28]].entries()){
+          const spot=new T.Group();
+          spot.position.set(x+ox,h+.037,z+oz);scene.add(spot);
+          const grease=new T.Mesh(new T.PlaneGeometry(.4,.26),new T.MeshBasicMaterial({
+            map:greaseMap,transparent:true,opacity:.94,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,
+          }));
+          grease.rotation.x=-Math.PI/2;grease.rotation.z=i*.51;spot.add(grease);
+          for(let crumb=0;crumb<7;crumb++){
+            const cx=Math.cos(crumb*2.4+i)*(.023+(crumb%3)*.033);
+            const cz=Math.sin(crumb*2.4+i)*(.023+(crumb%4)*.016);
+            item(crumb%2?0xa35b30:0x684433,cx,.012,cz,.021+crumb%3*.008,.012,.016,spot,sphere);
+          }
+          spot.visible=false;
+          stoveMarks.push({root:spot,grease});
+        }
         potTarget.set(x+.32,h+.14,z);
         pot=new T.Group();pot.position.copy(potTarget);scene.add(pot);
         const bowl=new T.LatheGeometry([
@@ -387,6 +419,12 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     let inkRevision=0, touchedTarget=false, pullX=0,pullZ=0,lastPaint=true;
     const plantTool=new T.Vector3();
     const clothAnchor=(step:number)=>marks[Math.min(2,step)]?.position??boardTarget;
+    const stoveAnchor=(step:number)=>stoveMarks[Math.min(3,step)]?.root.position??boardTarget;
+    const pad=controlPad.current!;
+    const padProgress=pad.parentElement?.querySelector<HTMLProgressElement>('progress');
+    const padCanvas=pad.querySelector<HTMLCanvasElement>('canvas')!;
+    const padPen=padCanvas.getContext('2d')!;
+    let padInkRev=-1;
     const corner=(step:number)=>sheet?.sheet.parent?.children[1+Math.min(3,step)]?.getWorldPosition(plantTool);
     function scenePoint(event:PointerEvent,task:NonNullable<typeof chore>){
       const bounds=canvas.getBoundingClientRect();
@@ -395,7 +433,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       const vertical=task.action==='paint'||task.action==='pin';
       const station=targetRef.current?cameras.get(targetRef.current):undefined;
       const prop=workProps.get(task.action);
-      const level=task.action==='slice'||task.action==='polish' ? boardTarget.y + .027 :
+      const level=task.action==='wipe'?stoveAnchor(task.step).y:task.action==='slice'||task.action==='polish' ? boardTarget.y + .027 :
         task.action==='stir'?potTarget.y:task.action==='fold'||task.action==='sort'?basketTarget.y:prop?.position.y??station?.y??.8;
       plane.normal.copy(vertical?normalZ:normalY);
       plane.constant=vertical?-artworkAnchor.z:-level;
@@ -407,6 +445,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       if(action==='slice')return Math.abs(p.x-boardTarget.x)<.38&&Math.abs(p.z-boardTarget.z)<.35;
       if(action==='smooth'){const grip=corner(task.step);return !!grip&&Math.hypot(p.x-grip.x,p.z-grip.z)<.35;}
       if(action==='polish')return Math.hypot(p.x-clothAnchor(task.step).x,p.z-clothAnchor(task.step).z)<.185;
+      if(action==='wipe')return Math.hypot(p.x-stoveAnchor(task.step).x,p.z-stoveAnchor(task.step).z)<.176;
       if(action==='stir')return Math.hypot(p.x-potTarget.x,p.z-potTarget.z)<.22;
       if(action==='sort'||action==='fold')return Math.hypot(p.x-basketTarget.x,p.z-basketTarget.z-.40)<.67;
       const anchor=workProps.get(action)?.position;
@@ -424,24 +463,46 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       if(path.length<550)path.push(uv);inkRevision++;
       cutProgress=Math.min(1,inkDistance/.64);
     }
-    canvas.addEventListener('pointerdown',event=>{
-      canvas.setPointerCapture(event.pointerId);
+    function controlPoint(event:PointerEvent,task:NonNullable<typeof chore>){
+      if(event.currentTarget===canvas)return scenePoint(event,task);
+      const rect=pad.getBoundingClientRect();
+      const u=T.MathUtils.clamp((event.clientX-rect.left)/rect.width,.002,.998),v=T.MathUtils.clamp((event.clientY-rect.top)/rect.height,.002,.998);
+      pad.style.setProperty('--pad-x',u*100+'%');pad.style.setProperty('--pad-y',v*100+'%');
+      if(task.action==='paint')return hit.set(artworkAnchor.x+(u-.5)*.66,artworkAnchor.y-(v-.5)*.62,artworkAnchor.z);
+      if(task.action==='slice')return hit.set(boardTarget.x-.15+task.step*.081+(u-.5)*.29,boardTarget.y+.028,boardTarget.z+(v-.5)*.62);
+      if(task.action==='wipe'||task.action==='polish'||task.action==='stir'){
+        const anchor=task.action==='wipe'?stoveAnchor(task.step):task.action==='polish'?clothAnchor(task.step):potTarget;
+        return hit.set(anchor.x+(u-.5)*.43,anchor.y,anchor.z+(v-.5)*.37);
+      }
+      if(task.action==='smooth'){
+        const anchor=corner(task.step);
+        if(anchor)return hit.set(anchor.x+(u-.5)*.89,anchor.y,anchor.z+(v-.5)*.89);
+      }
+      if(task.action==='fold'||task.action==='sort')return hit.set(basketTarget.x+(u-.5)*.72,basketTarget.y,basketTarget.z+.40+(v-.5)*.72);
+      const anchor=workProps.get(task.action)?.userData.anchor as T.Vector3|undefined;
+      if(anchor)return hit.set(anchor.x+(u-.5)*.70,anchor.y+(task.action==='pin'?(v-.5)*-.58:0),anchor.z+(v-.5)*.70);
+      return null;
+    }
+    const inputDown=(event:PointerEvent)=>{
+      const device=event.currentTarget as HTMLElement;
+      device.setPointerCapture(event.pointerId);
       const task=choreAction.current;
       if(!task){drag=event.clientX;return;}
       if(task.busy||(task.action==='slice'&&!climbed))return;
-      const p=scenePoint(event,task);
-      if(!p||!visibleTarget(task,p))return;
+      const p=controlPoint(event,task);
+      if(!p||(!visibleTarget(task,p)&&device===canvas))return;
+      pad.dataset.grabbing='true';
       cutPointer=event.pointerId;startHit.copy(p);lastHit.copy(p);toolOn.copy(p);cutProgress=0;touchedTarget=true;
       if(task.action==='paint'){
         if(activeInk.length<100)activeInk.push([]);
         lastPaint=true;strokePaint(p);
       }
-    });
-    canvas.addEventListener('pointermove',event=>{
+    };
+    const inputMove=(event:PointerEvent)=>{
       if(cutPointer===event.pointerId){
         const task=choreAction.current;
         if(!task)return;
-        const p=scenePoint(event,task);
+        const p=controlPoint(event,task);
         if(!p)return;
         const action=task.action, delta=Math.hypot(p.x-lastHit.x,p.z-lastHit.z);
         if(action==='paint'){strokePaint(p);return;}
@@ -455,9 +516,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
           if(Math.abs(p.x-cutX)<.22&&Math.abs(p.z-boardTarget.z)<.34)
             cutProgress=Math.max(cutProgress,Math.min(1,Math.abs(p.z-startHit.z)/.31));
         }else if(action==='polish'||action==='dust'||action==='wipe'||action==='stir'){
-          if(visibleTarget(task,p)){
-            toolOn.copy(p);cutProgress=Math.min(1,cutProgress+delta/(action==='stir'?.56:.35));
-          }
+          toolOn.copy(p);
+          if(visibleTarget(task,p)&&visibleTarget(task,lastHit))cutProgress=Math.min(1,cutProgress+delta/(action==='stir'?.61:.36));
         }else{
           toolOn.copy(p);
           cutProgress=Math.min(1,Math.hypot(p.x-startHit.x,p.z-startHit.z,p.y-startHit.y)/.26);
@@ -465,14 +525,19 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         lastHit.copy(p);return;
       }
       if(drag!==null){yaw-=(event.clientX-drag)*.009;drag=event.clientX;}
-    });
-    canvas.addEventListener('pointerup',event=>{
-      if(cutPointer===event.pointerId&&touchedTarget&&cutProgress>=1&&!choreAction.current?.busy){
+    };
+    const inputEnd=(event:PointerEvent)=>{
+      if(event.type==='pointerup'&&cutPointer===event.pointerId&&touchedTarget&&cutProgress>=1&&!choreAction.current?.busy){
         cutAt=performance.now();inkDistance=0;choreAction.current?.run();
       }
       cutPointer=null;cutProgress=0;drag=null;touchedTarget=false;pullX=pullZ=0;
-    });
-    for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,()=>{drag=null;cutPointer=null;cutProgress=0;pullX=pullZ=0;});
+      delete pad.dataset.grabbing;
+    };
+    for(const device of [canvas,pad] as HTMLElement[]){
+      device.addEventListener('pointerdown',inputDown);
+      device.addEventListener('pointermove',inputMove);
+      ['pointerup','pointercancel','lostpointercapture'].forEach(type=>device.addEventListener(type,inputEnd as EventListener));
+    }
 
     window.addEventListener('keydown',onKey);window.addEventListener('keyup',offKey);window.addEventListener('blur',blur);
     const resize=new ResizeObserver(()=>{
@@ -638,11 +703,22 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         garment.rotation.y=index*.19+packing*.52;
         garment.scale.set(1-packing*.37,1+packing*.42,1-packing*.32);
       });
+      if(pot)pot.visible=stirring;
       if(spoon){
-        const angle=(cutProgress+(stirring?choreAction.current?.step??0:0)) * Math.PI*2;
-        spoon.position.set(Math.cos(angle)*.095,0,Math.sin(angle)*.095);
-        spoon.rotation.y=-angle;
+        const dx=cutPointer!==null?toolOn.x-potTarget.x:.07;
+        const dz=cutPointer!==null?toolOn.z-potTarget.z:.035;
+        spoon.position.set(dx,0,dz);
+        spoon.rotation.y=Math.atan2(dx,dz);
       }
+      if(padProgress)padProgress.value=cutProgress;
+      stoveMarks.forEach(({root,grease},index)=>{
+        const cleaning=active?.action==='wipe';
+        root.visible=cleaning&&index>=progress;
+        grease.material.opacity=index===progress ? .97*(1-cutProgress) : .90;
+        for(let crumb=1;crumb<root.children.length;crumb++){
+          root.children[crumb].visible=index!==progress||crumb>=cutProgress*root.children.length;
+        }
+      });
       const working=active&&workProps.get(active.action);
       const painting=active?.action==='paint';
       const workFocus=(working||painting)&&targetRef.current?cameras.get(targetRef.current):undefined;
@@ -662,6 +738,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
             paintContext.stroke();
           }
           artTexture.needsUpdate=true;
+          if(padInkRev!==inkRevision){padPen.clearRect(0,0,512,512);padPen.drawImage(paper,0,0);padInkRev=inkRevision;}
         }
       }
       const stroke=cutProgress;
@@ -676,8 +753,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
           continue;
         }
         if(action==='dust'||action==='wipe'){
-          const brush=prop.children[0];
-          if(brush)brush.position.set(cutPointer!==null?toolOn.x-prop.position.x:-.1,.051,cutPointer!==null?toolOn.z-prop.position.z:-.03);
+          const brush=prop.children[0], stain=action==='wipe'?stoveAnchor(step):prop.position;
+          if(brush)brush.position.set((cutPointer!==null?toolOn.x:stain.x-.09)-prop.position.x,.047,(cutPointer!==null?toolOn.z:stain.z-.07)-prop.position.z);
           prop.children.slice(1).forEach((object,i)=>{object.visible=i>=step+(stroke>.5?1:0);});
           continue;
         }
@@ -725,6 +802,11 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       cancelAnimationFrame(frame);resize.disconnect();pressed.clear();
       window.removeEventListener('keydown',onKey);window.removeEventListener('keyup',offKey);window.removeEventListener('blur',blur);
       window.removeEventListener('keydown',onCutKey);
+      for(const device of [canvas,pad] as HTMLElement[]){
+        device.removeEventListener('pointerdown',inputDown);
+        device.removeEventListener('pointermove',inputMove);
+        ['pointerup','pointercancel','lostpointercapture'].forEach(type=>device.removeEventListener(type,inputEnd as EventListener));
+      }
       scene.traverse(object=>{
         object.userData.dispose?.();
         if(object instanceof T.Mesh){
@@ -741,6 +823,16 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
   return <section className="room-scene" aria-label="Playable room">
     <div className="room-navigation">
       <div ref={panel} className="room-viewport" />
+      <aside className="chore-pad-card" hidden={!chore||unavailable||chore.action==='slice'&&!onStep}>
+        <strong>{chore?.title}</strong>
+        <p>{chore?.action==='wipe'||chore?.action==='polish'?'Drag the cloth back and forth over the dark spot.':chore?.action==='stir'?'Swirl the spoon around the middle.':chore?.action==='paint'?'Paint here with your finger or mouse.':'Drag here to move the tool in the room.'}</p>
+        <div ref={controlPad} className="chore-pad" data-action={chore?.action} aria-label="Chore control pad">
+          <canvas width="512" height="512" aria-hidden="true" />
+          <span className="pad-target" aria-hidden="true" />
+          <span className="pad-tool" aria-hidden="true" />
+        </div>
+        <progress value="0" max="1" aria-label="Current gesture progress" />
+      </aside>
       {targetStation&&!chore&&!unavailable&&<div className="room-waypoint">
         <span ref={direction} aria-hidden="true">↑</span> {targetStation}
         <button type="button" onClick={()=>{guide.current=true;}}>Walk there</button>
