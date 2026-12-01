@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import "./App.css";
 import type { Task } from "../daily-tasks";
 import { furniture, palettes, styles, defaultLook, type Furnishings, type Look } from "../furnishings";
-import { startRoomMusic } from "./music";
 import { RoomScene } from "./RoomScene";
 
 type Room = { owner: string; name: string; seed: number; layout_version: number; furnishings?: Furnishings };
@@ -37,8 +36,6 @@ export default function App() {
   const [look,setLook]=useState<Look>(defaultLook);
   const [slot,setSlot]=useState<(typeof furniture)[number]["id"]>("sofa");
   const [style,setStyle]=useState(0);
-  const [music,setMusic]=useState(false);
-  const stopMusic=useRef<(()=>void)|null>(null);
   const stylesPanel=useRef<HTMLDialogElement>(null);
   const [journal,setJournal]=useState<Journal>();
   const [station,setStation]=useState('');
@@ -59,13 +56,6 @@ export default function App() {
     }).then(([nextJournal,data])=>{if(live){setJournal(nextJournal);setCustom(data);setLook(data.look??defaultLook);}}).catch(error => { if (live) setNotice(error.message); });
     return () => { live = false; };
   }, []);
-
-  useEffect(()=>()=>stopMusic.current?.(),[]);
-  function toggleMusic(){
-    if(stopMusic.current){stopMusic.current();stopMusic.current=null;setMusic(false);return;}
-    try {stopMusic.current=startRoomMusic();setMusic(true);}
-    catch {setNotice('Music is unavailable on this device.');}
-  }
 
   async function customize(route:string, body:unknown){
     if(busy)return;
@@ -137,7 +127,6 @@ export default function App() {
         {guest && <button onClick={() => { board.current?.close(); setPlace(home); setStation(''); setPhoto(''); setNotice(''); }}>Go home</button>}
         <button disabled={busy} onClick={showBoard}>Open letter board</button>
         {!guest&&<button disabled={busy} onClick={()=>{setNotice('');stylesPanel.current?.showModal();}}>Furnish your room</button>}
-        <button onClick={toggleMusic} aria-pressed={music}>{music?'Mute music':'Play music'}</button>
       </nav>
       <RoomScene key={room.owner} seed={room.seed} furnishings={room.furnishings} lookStyle={look} onBoard={showBoard} targetStation={journal?.task?.station} onStation={setStation}
         chore={!guest && journal?.task && journal.task.station === station ? {label:actions[journal.task.action],action:journal.task.action,item:journal.task.item,step:journal.step,run:work,busy} : undefined}
@@ -149,7 +138,7 @@ export default function App() {
         {journal.task ? <>
           <h3>{journal.task.label}</h3>
           <p>{station===journal.task.station ? "Ready at" : "Move closer to"} the {journal.task.station.toLowerCase()} · {journal.step} of {journal.task.steps} steps</p>
-          {!['slice','polish'].includes(journal.task.action)&&<button onClick={work} disabled={busy || journal.task.station !== station}>{actions[journal.task.action]}</button>}
+          {!['slice','polish','stir'].includes(journal.task.action)&&<button onClick={work} disabled={busy || journal.task.station !== station}>{actions[journal.task.action]}</button>}
         </> : <p role="status">{journal.reward===2?'15 tokens added to your Balagan wallet.':'All done. Your wallet credit is pending.'}</p>}
         <button disabled={busy} onClick={()=>api<Journal>('chores').then(setJournal).catch(error=>setNotice(error.message))}>Refresh chores</button>
       </section>}
