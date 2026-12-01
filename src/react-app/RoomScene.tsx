@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { palettes, skin, clothes, hair, type Furnishings, type Look } from "../furnishings";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { bevelKnife, cleaningSurface, foldedSheet, foodModel, grainTexture } from "./ChoreProps";
+import { foods as foodPresets, cleanups, type Food, type Cleanup } from "../chore-presets";
 
 type Piece = { kind: 'Sofa'|'Bed'|'Table'|'Stove'|'Letter board'|'Laundry basket'|'Bath'|'Toilet'; x: number; z: number; w: number; d: number; h: number };
 const roomPieces: Piece[] = [
@@ -16,7 +19,7 @@ const roomPieces: Piece[] = [
 ];
 const moves = [['↑','KeyW'],['←','KeyA'],['↓','KeyS'],['→','KeyD']] as const;
 
-export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, chore, furnishings, lookStyle}: {seed:number; onBoard:()=>void; onPostcard?:(image:string)=>void; onStation?:(station:string)=>void; targetStation?:string; chore?:{label:string;action:string;item?:string;step:number;run:()=>void;busy:boolean}; furnishings?:Furnishings; lookStyle:Look}) {
+export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, chore, furnishings, lookStyle}: {seed:number; onBoard:()=>void; onPostcard?:(image:string)=>void; onStation?:(station:string)=>void; targetStation?:string; chore?:{label:string;title:string;steps:number;action:string;item?:string;step:number;run:()=>void;busy:boolean}; furnishings?:Furnishings; lookStyle:Look}) {
   const takePhoto=useRef<(()=>string)|null>(null);
   const savedPosition=useRef({x:0,z:2.3,yaw:0});
   const panel=useRef<HTMLDivElement>(null);
@@ -43,24 +46,73 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     renderer.setPixelRatio(Math.min(1.6,window.devicePixelRatio || 1));
     renderer.setClearColor(0xa3c9c1);
     renderer.toneMapping=T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure=1.35;
+    renderer.toneMappingExposure=1.13;
+    renderer.shadowMap.enabled=true;
+    renderer.shadowMap.type=T.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate=false;
+    renderer.shadowMap.needsUpdate=true;
     host.append(renderer.domElement);
     const scene=new T.Scene();
-    scene.add(new T.HemisphereLight(0xffeed9,0x8292ae,2.4));
-    const sun=new T.DirectionalLight(0xffe6be,2.6);
-    sun.position.set(-5,9,5);scene.add(sun);
+    const environment=new RoomEnvironment();
+    const pmrem=new T.PMREMGenerator(renderer);
+    const reflection=pmrem.fromScene(environment,.03);
+    pmrem.dispose();environment.dispose();
+    scene.environment=reflection.texture;scene.environmentIntensity=.38;
+    scene.add(new T.HemisphereLight(0xffead2,0x6d7f9b,1.55));
+    const sun=new T.DirectionalLight(0xffe3b2,2.7);
+    sun.position.set(-4.3,6.6,2.3);sun.castShadow=true;
+    sun.shadow.mapSize.set(1024,1024);sun.shadow.normalBias=.026;sun.shadow.bias=-.0002;
+    sun.shadow.camera.left=-8;sun.shadow.camera.right=8;sun.shadow.camera.top=8;sun.shadow.camera.bottom=-8;
+    scene.add(sun);
+    const rim=new T.DirectionalLight(0xa6cce2,.53);rim.position.set(6,4,-3);scene.add(rim);
     const camera=new T.PerspectiveCamera(54,1,.04,65);
     const palette=[0xbb604b,0x518a77,0x7394af,0xe3aa55,0xa67daa];
     const shifted=seed>>>7;
     const W=11+(seed%3)*.65,D=9+(shifted%3)*.5;
     const orientation=(seed&1) ? 1 : -1;
-    let fruitModel:T.Group|undefined, blade:T.Group|undefined, cloth:T.Group|undefined, pot:T.Group|undefined, spoon:T.Group|undefined;
-    const slices:T.Object3D[][]=[];
+    let blade:T.Group|undefined, cloth:T.Group|undefined, pot:T.Group|undefined, spoon:T.Group|undefined;
+    let sheet:ReturnType<typeof foldedSheet>|undefined;
+    const naturalWood=grainTexture(seed);
+    const upholstery=grainTexture(seed ^ 461, true);
     const marks:T.Mesh[]=[];
     const laundry:T.Group[]=[];
     const workProps=new Map<string,T.Group>();
     const cameras=new Map<string,T.Vector3>();
     const workVector=new T.Vector3();
+    const artworkAnchor=new T.Vector3();
+    const paper=document.createElement('canvas');
+    paper.width=paper.height=512;
+    const paintContext=paper.getContext('2d')!;
+    const artTexture=new T.CanvasTexture(paper);
+    artTexture.colorSpace=T.SRGBColorSpace;
+    const artGeometry=new T.PlaneGeometry(.66,.62);
+    const artMaterial=new T.MeshBasicMaterial({map:artTexture});
+    const artwork=new T.Mesh(artGeometry,artMaterial);
+    artwork.visible=false;scene.add(artwork);
+    const star=Array.from({length:11},(_,i)=>{
+      const a=i*Math.PI/5-Math.PI/2,r=i%2?.19:.39;
+      return [.5+Math.cos(a)*r,.5+Math.sin(a)*r];
+    });
+    function motif(title:string){
+      if(/stripe/i.test(title)) return [[.17,.23],[.34,.40],[.5,.57],[.67,.74],[.82,.9]];
+      if(/crescent/i.test(title))return Array.from({length:31},(_,i)=>{
+        const inner=i>15,a=(-.41+1.53*(inner?30-i:i)/15)*Math.PI*2;
+        return [.52+Math.cos(a)*(inner?.21:.35),.5+Math.sin(a)*.37];
+      });
+      if(/sun/i.test(title))return Array.from({length:25},(_,i)=>{
+        const a=i*Math.PI/12,r=i%2?.28:.36;
+        return [.5+Math.cos(a)*r,.5+Math.sin(a)*r];
+      });
+      if(/comet/i.test(title))return [[.12,.15],[.64,.42],[.79,.44],[.88,.57],[.82,.68],[.68,.74],[.57,.65],[.56,.54],[.15,.42]];
+      return star;
+    }
+    function drawMotif(points:number[][],length:number){
+      paintContext.beginPath();
+      paintContext.moveTo(points[0]![0]!*512,points[0]![1]!*512);
+      for(let i=1;i<=length;i++)paintContext.lineTo(points[i]![0]!*512,points[i]![1]!*512);
+      paintContext.stroke();
+    }
+
     function staged(action:string,x:number,y:number,z:number){
       const prop=new T.Group();
       prop.position.set(x,y,z);prop.visible=false;scene.add(prop);
@@ -68,7 +120,18 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       workProps.set(action,prop);
       return prop;
     }
-    const foods=new Map<string,T.Group>();
+    const foods=new Map<Food,ReturnType<typeof foodModel>>();
+    function brightnessBrush(color:number){
+      const grip=new T.Group();
+      const mesh=item(color,0,.028,0,.21,.045,.089,grip,geometry);
+      mesh.material.map=upholstery;
+      for(let j=0;j<20;j++){
+        const bristle=item(0xe4cf99,(j%10-4.5)*.020,-.006,j<10?-.022:.022,.005,.044,.008,grip);
+        bristle.rotation.z=(j%3-.9)*.13;
+      }
+      return grip;
+    }
+    const surfaces=new Map<Cleanup,T.Group>();
     const boardTarget=new T.Vector3(), cuttingCamera=new T.Vector3(), stepPosition=new T.Vector3(), potTarget=new T.Vector3(), basketTarget=new T.Vector3();
     const pieces=roomPieces.map((piece,index)=>({...piece,x:piece.x*orientation+(index===5?0:((seed>>>(index*3))%5-2)*.11),z:piece.z+(index===5?0:((seed>>>(index*2+9))%5-2)*.11)}));
     const geometry=new RoundedBoxGeometry(1,1,1,2,.075);
@@ -79,6 +142,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       if(!material){material=new T.MeshStandardMaterial({color,roughness:.74});materials.set(color,material);}
       const mesh=new T.Mesh(shape,material);
       mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);
+      mesh.castShadow=y>.1&&h>.045;mesh.receiveShadow=true;
       return mesh;
     }
     function color(slot:keyof Furnishings, fallback:number){
@@ -87,7 +151,10 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     }
     function scalloped(slot:keyof Furnishings){return (furnishings?.[slot]??-1)>=6;}
     item(0xad8155,0,-.17,0,W,.32,D);
-    for(let i=0;i<20;i++)item(i%3===0?0xd4ad79:0xe1bb87,0,-.045,(i-9.5)*D/20,W,.09,D/20-.012);
+    for(let i=0;i<20;i++){
+      const board=item(i%3===0?0xd4ad79:0xe1bb87,0,-.045,(i-9.5)*D/20,W,.09,D/20-.012);
+      board.material.map=naturalWood;
+    }
     const wall=palette[(seed>>>4)%palette.length]!;
     item(wall,0,1.35,-D/2,W,2.7,.16);
     item(wall,-W/2,1.35,0,.16,2.7,D);
@@ -157,9 +224,14 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         cameras.set('Sofa',new T.Vector3(x,.79,z));
         const stack=staged('stack',x-.75,.7,z+.23);
         for(let i=0;i<3;i++)item([0xdd855d,0xf4d49b,0x829e8c][i]!,i*.21,i*.04,0,.24,.085,.24,stack,finish);
-        const dust=staged('dust',x-.72,.7,z+.23);
-        item(0x926a45,0,.045,0,.36,.065,.09,dust,finish);
-        for(let i=0;i<7;i++)item(0xdac99f,.105+(i%3)*.035,-.005,(i-3)*.019,.08,.08,.025,dust);
+        const dust=staged('dust',x-.52,.72,z+.22);
+        const brush=brightnessBrush(0xa2694c);
+        dust.add(brush);
+        for(let i=0;i<9;i++){
+          const flake=item(0xcfc1a6,(i-4)*.068,.011,Math.sin(i*3)*.08,.035,.01,.028,dust,sphere);
+          flake.name='dust';
+        }
+        const fabric=new T.MeshStandardMaterial({color:accent,map:upholstery,roughness:.91,bumpMap:upholstery,bumpScale:.036});
         if(scalloped('sofa')){
           item(accent,x,.32,z,w,.46,d);
           for(const side of [-1,0,1])item(accent,x+side*.85,.83,z-d*.32,1.08,.75,.49,scene,sphere);
@@ -167,7 +239,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
           item(0xf3cb8b,x-.45,.55,z+.12,1.64,.18,.89);
           item(0xffdfae,x+.9,.66,z+.16,.5,.5,.23,scene,sphere);
         } else {
-          item(accent,x,.32,z,w,.46,d);item(accent,x,.78,z-d*.38,w,.56,.30);
+          item(accent,x,.32,z,w,.46,d).material=fabric;
+          item(accent,x,.78,z-d*.38,w,.56,.30).material=fabric;
           for(const side of [-1,1]){
             item(accent,x+side*w*.43,.56,z,.36,.53,d);
             item(0xf3cb8b,x+side*.63,.58,z+.16,1.16,.19,d*.66);
@@ -175,8 +248,13 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         }
       } else if(kind==='Bed'){
         cameras.set('Bed',new T.Vector3(x,.74,z));
-        const quilt=staged('smooth',x,.736,z+.42);
-        for(let i=0;i<4;i++)item(i%2?0xa9ada1:0xd9b7a3,0,.012,i*.14-.22,w*.78,.027,.12,quilt,finish);
+        const quilt=staged('smooth',x,.742,z+.35);
+        sheet=foldedSheet(w*.86,d*.72,seed);
+        quilt.add(sheet.sheet);
+        for(const [px,pz] of [[-.45,-.58],[.45,-.58],[-.45,.58],[.45,.58]]){
+          const tack=item(0xf6d9aa,px*w,.09,pz*d*.72,.055,.022,.055,quilt,sphere);
+          tack.name='sheet-corner';
+        }
         const cushion=staged('fluff',x-.47,.745,z-.87);
         item(0xffe9bd,0,.03,0,.68,.078,.43,cushion,sphere);
         item(0x8c644c,x,.21,z,w,.4,d);
@@ -192,60 +270,18 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
           item(wood,sx,height-.06,z,.37,.11,.63,scene,finish);
           for(const foot of [-1,1])item(0x805733,sx,height*.45,z+foot*.25,.27,height*.9,.066);
         }
-        item(color("table",0x8e5e3d),x,.91,z,w,.16,d,scene,finish);
+        item(color("table",0x8e5e3d),x,.91,z,w,.16,d,scene,finish).material.map=naturalWood;
         for(const dx of [-.7,.7])for(const dz of [-.47,.47])item(0x866044,x+dx,.41,z+dz,.12,.82,.12);
-        const fruit=new T.Group();fruit.position.set(x+.29,1.12,z+.13);scene.add(fruit);fruitModel=fruit;foods.set('apple',fruit);boardTarget.copy(fruit.position);
-        const profile=[new T.Vector2(0,-.155),new T.Vector2(.11,-.18),new T.Vector2(.25,-.11),
-          new T.Vector2(.285,.02),new T.Vector2(.264,.135),new T.Vector2(.17,.18),new T.Vector2(.07,.135),new T.Vector2(0,.122)];
-        const peel=new T.LatheGeometry(profile,32);
-        const points=peel.attributes.position;
-        for(let i=0;i<points.count;i++){
-          const a=Math.atan2(points.getZ(i),points.getX(i));
-          const lobes=1+.055*Math.cos(a*5);
-          points.setX(i,points.getX(i)*lobes);
-          points.setZ(i,points.getZ(i)*lobes);
-        }
-        peel.computeVertexNormals();
-        const apple=new T.Mesh(peel,new T.MeshStandardMaterial({color:0xb83327,roughness:.43}));
-        apple.scale.setScalar(.68);fruit.add(apple);
-        item(0x634331,.012,.126,0,.023,.12,.026,fruit).rotation.z=-.22;
-        item(0x698a45,.073,.173,.013,.12,.023,.045,fruit,sphere).rotation.z=.28;
-        const banana=new T.Group();banana.position.copy(fruit.position);scene.add(banana);foods.set('banana',banana);
-        const curve=new T.CatmullRomCurve3([
-          new T.Vector3(-.25,.04,-.04),new T.Vector3(-.13,-.03,.04),new T.Vector3(.05,-.028,.07),new T.Vector3(.2,.04,.01),new T.Vector3(.25,.095,-.08)
-        ]);
-        const peelShape=new T.TubeGeometry(curve,24,.059,7,false);
-        const bananaSkin=new T.Mesh(peelShape,new T.MeshStandardMaterial({color:0xe9b936,roughness:.65}));banana.add(bananaSkin);
-        for(const side of [0,1]){
-          const tip=curve.getPoint(side);item(0x645122,tip.x,tip.y+.012,tip.z,.041,.045,.04,banana,sphere);
-        }
-        banana.userData.dispose=()=>{peelShape.dispose();bananaSkin.material.dispose();};
-        const cake=new T.Group();cake.position.copy(fruit.position);scene.add(cake);foods.set('cake',cake);
-        for(let layer=0;layer<5;layer++){
-          item(layer%2?0xf9df9e:0xb76f41,0,layer*.059-.093,0,.39,.066,.31,cake,finish);
-        }
-        for(const dx of [-.12,0,.12])item(0xb83042,dx,.175,0,.065,.044,.067,cake,sphere);
-        item(0x99654c,x+.27,1.016,z+.12,.73,.038,.49,scene,finish);
-        blade=new T.Group();scene.add(blade);blade.position.set(x+.02,1.052,z+.28);
-        item(0x8e9ba0,0,0,0,.23,.016,.063,blade);
-        item(0x47362b,-.162,.001,0,.12,.034,.054,blade);
-        for(const [crust,filling] of [[0xb83327,0xffdf9f],[0xe9b936,0xffe6aa],[0xb76f41,0xf9df9e]]){
-          const pieces=[];
-          for(let index=0;index<4;index++){
-            const piece=new T.Group();scene.add(piece);piece.visible=false;
-            piece.position.set(x+.05+index*.11,1.063,z+.31);
-            const shell=crust===0xb76f41?finish:sphere;
-            item(crust,0,0,0,.119,.052,.082,piece,shell);
-            item(filling,0,.012,0,.103,.038,.071,piece,shell);
-            pieces.push(piece);
-          }
-          slices.push(pieces);
-        }
-        cloth=new T.Group();cloth.position.set(x-.25,1.014,z-.21);scene.add(cloth);
-        item(0x71a387,0,0,0,.22,.031,.18,cloth,finish);
-        item(0xcbe0cb,0,.016,.028,.202,.007,.018,cloth);
+        boardTarget.set(x+.22,1.061,z+.11);
+        cameras.set('Table',boardTarget);
+        const boardMesh=item(0xc19260,boardTarget.x,1.018,boardTarget.z,.76,.038,.66,scene,geometry);
+        boardMesh.material.map=naturalWood;
+        boardMesh.name='cutting-board';
+        blade=bevelKnife();blade.position.set(boardTarget.x-.29,1.08,boardTarget.z-.24);scene.add(blade);
+        cloth=brightnessBrush(0x6da286);
+        cloth.visible=false;scene.add(cloth);
         for(let index=0;index<3;index++){
-          const mark=item(0x684935,x-.42+index*.42,1.004,z-.22,.21,.012,.16,scene,sphere);
+          const mark=item(0x76513a,boardTarget.x+(index-1)*.172,1.078,boardTarget.z+(index%2-.5)*.24,.105,.006,.079,scene,sphere);
           marks.push(mark);
         }
       } else if(kind==='Stove'){
@@ -279,9 +315,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         const pin=staged('pin',x-.32,.91,z+.14);
         item(0xead8a3,0,0,0,.14,.18,.014,pin);
         item(0xbc6154,0,.072,.014,.026,.026,.022,pin,sphere);
-        const paint=staged('paint',x-.55,1.14,z+.15);
-        item(0x70483b,0,0,0,.04,.22,.04,paint).rotation.z=.62;
-        for(let i=0;i<4;i++)item(0xa36765,i*.14,-.095+.035*Math.sin(i),0,.085,.026,.016,paint);
+        artworkAnchor.set(x,.85,z+.19);artwork.position.copy(artworkAnchor);
+        cameras.set('Letter board',artworkAnchor);
 
         marker.position.set(x,0,z);scene.add(marker);
         item(color("board",0x754d38),0,.73,0,w,.86,.15,marker,finish);
@@ -334,55 +369,110 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         if(around&&!choreAction.current)boardAction.current();
       }
     };
-    let keyboardCut=false, climbed=false, closeToStep=false;
+    let climbed=false, closeToStep=false;
     const onCutKey=(event:KeyboardEvent)=>{
-      if(event.code!=='Space')return;
-      if(closeToStep&&!climbed&&!event.repeat){event.preventDefault();stepIntent.current=true;return;}
-      if(!choreAction.current||choreAction.current.busy)return;
-      if(event.target instanceof HTMLElement&&event.target.closest('button,input,textarea,select,dialog'))return;
-      event.preventDefault();
-      if(event.repeat)return;
-      keyboardCut=true;
-    };
-    const offCutKey=(event:KeyboardEvent)=>{
-      if(event.code!=='Space'||!keyboardCut)return;
-      keyboardCut=false;
-      if(choreAction.current&&!choreAction.current.busy)choreAction.current.run();
+      if(event.code==='Space'&&closeToStep&&!climbed&&!event.repeat){
+        event.preventDefault();stepIntent.current=true;
+      }
     };
     window.addEventListener('keydown',onCutKey);
-    window.addEventListener('keyup',offCutKey);
     const offKey=(event:KeyboardEvent)=>pressed.delete(event.code);
     const blur=()=>pressed.clear();
     const canvas=renderer.domElement;
-    let cutPointer:number|null=null,cutStart=0,cutProgress=0,cutAt=0,strokeDistance=0,previousX=0,previousY=0;
+    const ray=new T.Raycaster(), cursor=new T.Vector2(), hit=new T.Vector3(), plane=new T.Plane();
+    const normalY=new T.Vector3(0,1,0), normalZ=new T.Vector3(0,0,1);
+    const lastHit=new T.Vector3(), startHit=new T.Vector3(), toolOn=new T.Vector3();
+    const activeInk:T.Vector2[][]=[];
+    let cutPointer:number|null=null,cutProgress=0,cutAt=0,inkDistance=0,paintVersion="",inkTask="";
+    let inkRevision=0, touchedTarget=false, pullX=0,pullZ=0,lastPaint=true;
+    const plantTool=new T.Vector3();
+    const clothAnchor=(step:number)=>marks[Math.min(2,step)]?.position??boardTarget;
+    const corner=(step:number)=>sheet?.sheet.parent?.children[1+Math.min(3,step)]?.getWorldPosition(plantTool);
+    function scenePoint(event:PointerEvent,task:NonNullable<typeof chore>){
+      const bounds=canvas.getBoundingClientRect();
+      cursor.set((event.clientX-bounds.left)/bounds.width*2-1,1-(event.clientY-bounds.top)/bounds.height*2);
+      ray.setFromCamera(cursor,camera);
+      const vertical=task.action==='paint'||task.action==='pin';
+      const station=targetRef.current?cameras.get(targetRef.current):undefined;
+      const prop=workProps.get(task.action);
+      const level=task.action==='slice'||task.action==='polish' ? boardTarget.y + .027 :
+        task.action==='stir'?potTarget.y:task.action==='fold'||task.action==='sort'?basketTarget.y:prop?.position.y??station?.y??.8;
+      plane.normal.copy(vertical?normalZ:normalY);
+      plane.constant=vertical?-artworkAnchor.z:-level;
+      return ray.ray.intersectPlane(plane,hit);
+    }
+    function visibleTarget(task:NonNullable<typeof chore>,p:T.Vector3){
+      const action=task.action;
+      if(action==='paint')return Math.abs(p.x-artworkAnchor.x)<.33&&Math.abs(p.y-artworkAnchor.y)<.31;
+      if(action==='slice')return Math.abs(p.x-boardTarget.x)<.38&&Math.abs(p.z-boardTarget.z)<.35;
+      if(action==='smooth'){const grip=corner(task.step);return !!grip&&Math.hypot(p.x-grip.x,p.z-grip.z)<.35;}
+      if(action==='polish')return Math.hypot(p.x-clothAnchor(task.step).x,p.z-clothAnchor(task.step).z)<.185;
+      if(action==='stir')return Math.hypot(p.x-potTarget.x,p.z-potTarget.z)<.22;
+      if(action==='sort'||action==='fold')return Math.hypot(p.x-basketTarget.x,p.z-basketTarget.z-.40)<.67;
+      const anchor=workProps.get(action)?.position;
+      if(!anchor)return false;
+      return Math.hypot(p.x-anchor.x,(action==='pin'?p.y-anchor.y:p.z-anchor.z))<.45;
+    }
+    function strokePaint(p:T.Vector3){
+      if(Math.abs(p.x-artworkAnchor.x)>=.33||Math.abs(p.y-artworkAnchor.y)>=.31){lastPaint=false;return;}
+      if(!lastPaint){activeInk.push([]);lastPaint=true;}
+      const path=activeInk[activeInk.length-1]!;
+      const uv=new T.Vector2(.5+(p.x-artworkAnchor.x)/.66,.5-(p.y-artworkAnchor.y)/.62), previous=path[path.length-1];
+      const distance=previous?.distanceTo(uv)??0;
+      if(previous&&distance<.005)return;
+      if(previous)inkDistance+=distance;
+      if(path.length<550)path.push(uv);inkRevision++;
+      cutProgress=Math.min(1,inkDistance/.64);
+    }
     canvas.addEventListener('pointerdown',event=>{
       canvas.setPointerCapture(event.pointerId);
-      if(choreAction.current&&!choreAction.current.busy){
-        cutPointer=event.pointerId;cutStart=event.clientX;previousX=event.clientX;previousY=event.clientY;cutProgress=0;strokeDistance=0;
-      }else drag=event.clientX;
+      const task=choreAction.current;
+      if(!task){drag=event.clientX;return;}
+      if(task.busy||(task.action==='slice'&&!climbed))return;
+      const p=scenePoint(event,task);
+      if(!p||!visibleTarget(task,p))return;
+      cutPointer=event.pointerId;startHit.copy(p);lastHit.copy(p);toolOn.copy(p);cutProgress=0;touchedTarget=true;
+      if(task.action==='paint'){
+        if(activeInk.length<100)activeInk.push([]);
+        lastPaint=true;strokePaint(p);
+      }
     });
     canvas.addEventListener('pointermove',event=>{
       if(cutPointer===event.pointerId){
-        const action=choreAction.current?.action;
-        const stirring=action==='stir';
-        const vertical=action==='pin'||action==='fluff'||action==='stack';
-        const dx=event.clientX-previousX,dy=event.clientY-previousY;
-        strokeDistance+=stirring?Math.hypot(dx,dy):Math.abs(vertical?dy:dx);
-        previousX=event.clientX;previousY=event.clientY;
-        const polishing=action==='polish'||action==='wipe'||action==='dust';
-        const motion=action==='slice'?Math.abs(event.clientX-cutStart):strokeDistance;
-        cutProgress=Math.min(1,motion/Math.max(45,canvas.clientWidth*(stirring?.46:polishing?.29:.17)));
-        return;
+        const task=choreAction.current;
+        if(!task)return;
+        const p=scenePoint(event,task);
+        if(!p)return;
+        const action=task.action, delta=Math.hypot(p.x-lastHit.x,p.z-lastHit.z);
+        if(action==='paint'){strokePaint(p);return;}
+        if(action==='smooth'){
+          pullX=p.x-startHit.x;pullZ=p.z-startHit.z;
+          const signX=task.step%2?1:-1,signZ=task.step>=2?1:-1;
+          cutProgress=Math.min(1,Math.max(0,(pullX*signX*.68+pullZ*signZ*.52)/.26));
+        }else if(action==='slice'){
+          const cutX=boardTarget.x-.15+task.step*.081;
+          toolOn.set(cutX,p.y,p.z);
+          if(Math.abs(p.x-cutX)<.22&&Math.abs(p.z-boardTarget.z)<.34)
+            cutProgress=Math.max(cutProgress,Math.min(1,Math.abs(p.z-startHit.z)/.31));
+        }else if(action==='polish'||action==='dust'||action==='wipe'||action==='stir'){
+          if(visibleTarget(task,p)){
+            toolOn.copy(p);cutProgress=Math.min(1,cutProgress+delta/(action==='stir'?.56:.35));
+          }
+        }else{
+          toolOn.copy(p);
+          cutProgress=Math.min(1,Math.hypot(p.x-startHit.x,p.z-startHit.z,p.y-startHit.y)/.26);
+        }
+        lastHit.copy(p);return;
       }
       if(drag!==null){yaw-=(event.clientX-drag)*.009;drag=event.clientX;}
     });
     canvas.addEventListener('pointerup',event=>{
-      if(cutPointer===event.pointerId && cutProgress>=1 && !choreAction.current?.busy){
-        cutAt=performance.now();choreAction.current?.run();
+      if(cutPointer===event.pointerId&&touchedTarget&&cutProgress>=1&&!choreAction.current?.busy){
+        cutAt=performance.now();inkDistance=0;choreAction.current?.run();
       }
-      cutPointer=null;cutProgress=0;drag=null;
+      cutPointer=null;cutProgress=0;drag=null;touchedTarget=false;pullX=pullZ=0;
     });
-    for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,()=>{drag=null;cutPointer=null;cutProgress=0;});
+    for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,()=>{drag=null;cutPointer=null;cutProgress=0;pullX=pullZ=0;});
 
     window.addEventListener('keydown',onKey);window.addEventListener('keyup',offKey);window.addEventListener('blur',blur);
     const resize=new ResizeObserver(()=>{
@@ -493,7 +583,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         if(direction.current)direction.current.style.transform='rotate('+angle+'rad)';
       }
       const closest=target?.kind??pieces.find(piece=>distanceTo(piece)<.48)?.kind??"";
-      if(closest!==station){station=closest;stationAction.current?.(station);}
+      const reached=closest;
+      if(reached!==station){station=reached;stationAction.current?.(station);}
       arms.forEach(({shoulder,elbow},i)=>{
         shoulder.rotation.x=Math.sin(now*.013+i*Math.PI)*walking*.18;
         shoulder.rotation.z=i===0?-.12:.12;
@@ -507,28 +598,41 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       look.set(position.x-sn*(third?.7:2),position.y+.47,position.z-cs*(third?.7:2));
       if(initial)camera.position.copy(eye);
 
-      const slicing=choreAction.current?.action==='slice',polishing=choreAction.current?.action==='polish';
-      const stirring=choreAction.current?.action==='stir';
-      const laundering=['fold','sort'].includes(choreAction.current?.action??'');
-      const progress=slicing?choreAction.current?.step??0:0;
-      const chosen=slicing?choreAction.current?.item??'apple':'apple';
-      for(const [name,food] of foods){food.visible=name===chosen;if(food.visible)food.scale.setScalar(1-progress*.13);}
-      if(fruitModel&&chosen==='apple')fruitModel.scale.setScalar(1-progress*.13);
-      const foodIndex=['apple','banana','cake'].indexOf(chosen);
-      slices.forEach((group,kind)=>group.forEach((slice,index)=>slice.visible=slicing&&kind===foodIndex&&index<progress));
-      marks.forEach((mark,index)=>mark.visible=polishing&&index>=(choreAction.current?.step??0));
+      const active=choreAction.current, slicing=active?.action==='slice',polishing=active?.action==='polish';
+      const stirring=active?.action==='stir', progress=active?.step??0;
+      const laundering=['fold','sort'].includes(active?.action??'');
+      const chosen=(slicing ? active?.item??'apple' : 'apple') as Food;
+      if(!foods.has(chosen)&&foodPresets.some(food=>food.item===chosen)){
+        const food=foodModel(chosen,seed);food.root.position.copy(boardTarget);
+        food.root.position.y+=(chosen==='banana'||chosen==='carrot'||chosen==='cucumber'?.099:.175);
+        foods.set(chosen,food);scene.add(food.root);
+      }
+      for(const [name,food] of foods){
+        food.root.visible=name===chosen&&!polishing;
+        if(food.root.visible)food.present(slicing?progress:0,Math.max(0,1-(now-cutAt)/320));
+      }
+      const cleanKind=(active?.item??'table') as Cleanup;
+      if(polishing&&!surfaces.has(cleanKind)&&cleanups.some(item=>item.item===cleanKind)){
+        const surface=cleaningSurface(cleanKind,seed);surface.position.copy(boardTarget);
+        surfaces.set(cleanKind,surface);scene.add(surface);
+      }
+      for(const [kind,surface] of surfaces)surface.visible=polishing&&kind===cleanKind;
+      const cleaning='polish'===active?.action;
+      marks.forEach((mark,index)=>{
+        mark.visible=cleaning&&index>=progress;
+        mark.scale.y=mark.visible&&index===progress?Math.max(.001,.006*(1-cutProgress)):.006;
+        mark.scale.x=mark.visible&&index===progress?.105*(1-.82*cutProgress):.105;
+      });
       if(cloth){
         cloth.visible=polishing;
-        if(polishing){
-          cloth.position.x=boardTarget.x-.71+(choreAction.current?.step??0)*.42+Math.sin(cutProgress*Math.PI*4)*.12;
-          cloth.position.z=boardTarget.z-.35+cutProgress*.12;
-        }
+        const blemish=clothAnchor(progress);
+        cloth.position.set(cutPointer!==null?toolOn.x:blemish.x-.11,boardTarget.y+.094,cutPointer!==null?toolOn.z:blemish.z-.077);
       }
       laundry.forEach((garment,index)=>{
         garment.visible=laundering;
         if(!laundering)return;
         const step=choreAction.current?.step??0;
-        const stroke=keyboardCut?1:cutProgress;
+        const stroke=cutProgress;
         const packing=index===step?stroke:index<step?1:0;
         garment.position.set(basketTarget.x+(index%2-.5)*.24,basketTarget.y+packing*.035,basketTarget.z+(1-packing)*(.48+Math.floor(index/2)*.22));
         garment.rotation.y=index*.19+packing*.52;
@@ -539,15 +643,44 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         spoon.position.set(Math.cos(angle)*.095,0,Math.sin(angle)*.095);
         spoon.rotation.y=-angle;
       }
-      const active=choreAction.current;
       const working=active&&workProps.get(active.action);
-      const workFocus=working&&targetRef.current?cameras.get(targetRef.current):undefined;
-      const stroke=keyboardCut?1:cutProgress;
+      const painting=active?.action==='paint';
+      const workFocus=(working||painting)&&targetRef.current?cameras.get(targetRef.current):undefined;
+      artwork.visible=painting;
+      if(painting){
+        if(inkTask!==active.title){inkTask=active.title;activeInk.length=0;inkDistance=0;inkRevision++;}
+        const points=motif(active.title), version=inkTask+':'+inkRevision;
+        if(paintVersion!==version){
+          paintVersion=version;
+          paintContext.fillStyle='#ffedcd';paintContext.fillRect(0,0,512,512);
+          paintContext.lineWidth=7;paintContext.strokeStyle='#c9a68c';paintContext.setLineDash([12,14]);drawMotif(points,points.length-1);
+          paintContext.setLineDash([]);paintContext.lineWidth=15;paintContext.lineCap='round';paintContext.lineJoin='round';
+          paintContext.strokeStyle='#8c3256';
+          for(const line of activeInk){
+            paintContext.beginPath();
+            line.forEach((v,i)=>{if(i)paintContext.lineTo(v.x*512,v.y*512);else paintContext.moveTo(v.x*512,v.y*512);});
+            paintContext.stroke();
+          }
+          artTexture.needsUpdate=true;
+        }
+      }
+      const stroke=cutProgress;
       for(const [action,prop] of workProps){
         prop.visible=prop===working;
         if(!prop.visible)continue;
         prop.position.copy(prop.userData.anchor);
         const step=active?.step??0;
+        if(action==='smooth'){
+          sheet?.update((step+stroke)/4,pullX,pullZ);
+          prop.children.slice(1).forEach((object,i)=>{object.visible=i===step;});
+          continue;
+        }
+        if(action==='dust'||action==='wipe'){
+          const brush=prop.children[0];
+          if(brush)brush.position.set(cutPointer!==null?toolOn.x-prop.position.x:-.1,.051,cutPointer!==null?toolOn.z-prop.position.z:-.03);
+          prop.children.slice(1).forEach((object,i)=>{object.visible=i>=step+(stroke>.5?1:0);});
+          continue;
+        }
         const across=Math.sin(stroke*Math.PI*2);
         if(['pin','stack','fluff'].includes(action)){
           prop.position.y+=stroke*.24+step*.055;
@@ -559,16 +692,17 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
           if(action==='paint'||action==='wipe')prop.children.forEach((part,index)=>{part.visible=index===0||index<=(action==='paint'?step:4-step);});
         }
       }
-      if(blade)blade.visible=!polishing;
+      if(blade)blade.visible=slicing;
       if(blade&&(slicing||polishing)){
-        const stroke=keyboardCut?1:Math.max(cutProgress,Math.max(0,1-(now-cutAt)/320));
-        blade.position.set(boardTarget.x-.31+stroke*.37,boardTarget.y+.15-stroke*.2,boardTarget.z+.05);
-        blade.rotation.z=-stroke*.36;
+        const stroke=Math.max(cutProgress,Math.max(0,1-(now-cutAt)/320));
+        blade.position.set(boardTarget.x-.15+progress*.081,boardTarget.y+.28-stroke*.26,cutPointer!==null?toolOn.z:boardTarget.z-.11);
+        blade.rotation.y=-Math.PI*.50;
+        blade.rotation.x=-stroke*.26;
         const framing=cuttingCamera.set(boardTarget.x+.42,boardTarget.y+.67,boardTarget.z+.82);
         camera.position.lerp(framing,1-Math.exp(-7*dt));
         camera.lookAt(boardTarget);
       }else if(workFocus){
-        workVector.copy(workFocus).add(cuttingCamera.set(.57,.76,1.22));
+        workVector.copy(workFocus).add(painting?cuttingCamera.set(0,.04,1.03):active?.action==='smooth'?cuttingCamera.set(.43,1.81,1.46):cuttingCamera.set(.57,.76,1.22));
         camera.position.lerp(workVector,1-Math.exp(-7*dt));
         camera.lookAt(workFocus);
       }else if(laundering){
@@ -590,9 +724,16 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       takePhoto.current=null;
       cancelAnimationFrame(frame);resize.disconnect();pressed.clear();
       window.removeEventListener('keydown',onKey);window.removeEventListener('keyup',offKey);window.removeEventListener('blur',blur);
-      window.removeEventListener("keydown",onCutKey);window.removeEventListener("keyup",offCutKey);
-      scene.traverse(object=>object.userData.dispose?.());
-      markerGeometry.dispose();markerMaterial.dispose();
+      window.removeEventListener('keydown',onCutKey);
+      scene.traverse(object=>{
+        object.userData.dispose?.();
+        if(object instanceof T.Mesh){
+          object.geometry.dispose();
+          for(const mat of Array.isArray(object.material)?object.material:[object.material])mat.dispose();
+        }
+      });
+      naturalWood.dispose();upholstery.dispose();reflection.dispose();
+      markerGeometry.dispose();markerMaterial.dispose();artTexture.dispose();artGeometry.dispose();artMaterial.dispose();
       geometry.dispose();sphere.dispose();materials.forEach(material=>material.dispose());renderer.dispose();canvas.remove();
     };
   },[seed,furnishings,lookStyle]);
@@ -613,11 +754,13 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       <button onClick={()=>{cameraMode.current=!cameraMode.current;setFirst(cameraMode.current);}}>{first?'Third person':'First person'}</button>
       {onPostcard&&!unavailable&&<button onClick={()=>{const image=takePhoto.current?.();if(image)onPostcard(image);}}>Take a postcard photo</button>}
       {(nearStep||onStep)&&<button type="button" onClick={()=>{stepIntent.current=true;}}>{onStep?'Step down':'Climb the kitchen steps'}</button>}
-      {chore?.action==='slice' &&<p role="status">Drag across the cutting board, or press and release Space.</p>}
-      {chore&&['fold','sort'].includes(chore.action)&&<p role="status">Drag across the clothes to pack them, or press and release Space.</p>}
-      {chore?.action==='stir' &&<p role="status">Drag in a circle over the pot, or press and release Space.</p>}
-      {chore?.action==='polish'&&<p role="status">Rub the tabletop left and right, or press and release Space.</p>}
-      {chore&&!['slice','polish','stir','fold','sort'].includes(chore.action)&&<p role="status">{chore.label}. {['pin','stack','fluff'].includes(chore.action)?'Drag upward in the scene':'Drag across the surface'}, or press and release Space.</p>}
+      {chore?.action==='slice' &&<p role="status">{onStep ? 'Pull the blade through the food to separate the next slice.' : 'Climb the kitchen steps to reach the cutting board.'}</p>}
+      {chore&&['fold','sort'].includes(chore.action)&&<p role="status">Drag the garment itself toward the basket.</p>}
+      {chore?.action==='stir' &&<p role="status">Stir inside the rim of the pot.</p>}
+      {chore?.action==='polish'&&<p role="status">Rub the next dark spot with the brush until it lifts.</p>}
+      {chore?.action==='paint'&&<p role="status">Paint directly on the paper with your mouse or finger. The dotted outline is a guide.</p>}
+      {chore?.action==='smooth'&&<p role="status">Grab the highlighted corner and pull outward until it lies flat.</p>}
+      {chore&&!['slice','polish','stir','fold','sort','paint','smooth'].includes(chore.action)&&<p role="status">{chore.label}. Drag the highlighted object.</p>}
       {nearBoard&&<button onClick={()=>boardAction.current()}>Read letters</button>}
     </div>
     <p>Move with WASD or the arrows. Drag to look around. Press E to do a nearby chore or read the letter board.</p>

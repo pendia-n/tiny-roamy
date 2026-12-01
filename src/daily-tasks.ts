@@ -1,4 +1,6 @@
-export type Task = { id: string; label: string; station: string; action: string; item?: 'apple'|'banana'|'cake'; variant?:number; steps: number };
+import { cleanups, foods, type Cleanup, type Food } from "./chore-presets";
+
+export type Task = { id: string; label: string; station: string; action: string; item?: Food|Cleanup; variant?:number; steps: number };
 
 const chores: Omit<Task, "id">[] = [
   { station: "Laundry basket", action: "fold", label: "Fold the laundry and tuck it into the basket", steps: 3 },
@@ -63,7 +65,7 @@ const variations: Record<string, readonly string[]> = {
  paint:["Paint a small comet over the board","Paint a crescent above the board","Paint a stripe beside the board","Paint a little sun above the board"]
 };
 
-export function dailyTasks(seed: number, day: string): Task[] {
+export function dailyTasks(seed: number, day: string, usePresets = false): Task[] {
   const count=legacyDailyTasks(seed,day).length;
   let state=(seed ^ Number(day.replace(/-/g,"")) ^ 0x7cf891a) >>> 0;
   const cutFoods=['apple','pear','peach','banana','cake','cucumber'] as const;
@@ -78,6 +80,11 @@ export function dailyTasks(seed: number, day: string): Task[] {
       entry.item='apple';
       entry.label=['Slice an apple for a snack','Cut a tart apple into wedges','Slice an apple for the fruit plate','Slice a banana onto the board','Divide a sponge cake into slices','Slice a sweet apple for dessert'][entry.variant]!;
     }
+  }
+  if(usePresets){
+    for(let i=pool.length-1;i>=0;i--)if(['slice','polish'].includes(pool[i]!.action))pool.splice(i,1);
+    foods.forEach((food,variant)=>pool.push({ ...food, station:'Table', action:'slice', steps:4, variant, id:'slice-preset-'+variant }));
+    cleanups.forEach((item,variant)=>pool.push({ ...item, station:'Table', action:'polish', steps:3, variant, id:'clean-preset-'+variant }));
   }
   const selected: Task[]=[];
   for(let i=0;i<count;i++){

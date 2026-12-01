@@ -129,7 +129,7 @@ export default function App() {
         {!guest&&<button disabled={busy} onClick={()=>{setNotice('');stylesPanel.current?.showModal();}}>Furnish your room</button>}
       </nav>
       <RoomScene key={room.owner} seed={room.seed} furnishings={room.furnishings} lookStyle={look} onBoard={showBoard} targetStation={guest?undefined:journal?.task?.station} onStation={setStation}
-        chore={!guest && journal?.task && journal.task.station === station ? {label:actions[journal.task.action],action:journal.task.action,item:journal.task.item,step:journal.step,run:work,busy} : undefined}
+        chore={!guest && journal?.task && journal.task.station === station ? {label:actions[journal.task.action],title:journal.task.label,steps:journal.task.steps,action:journal.task.action,item:journal.task.item,step:journal.step,run:work,busy} : undefined}
         onPostcard={guest ? image => {setPhoto(image);void showBoard();} : undefined} />
       {!guest && journal && <section className="journal" aria-label="Daily chores">
         <h2>Daily chores</h2>

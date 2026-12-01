@@ -50,11 +50,15 @@ export class RoomDirectory extends DurableObject<Bindings> {
     const now = Date.now();
     const day = villageDay(now);
     sql.exec("CREATE TABLE IF NOT EXISTS chore_catalog_days(owner TEXT NOT NULL,day TEXT NOT NULL,PRIMARY KEY(owner,day))");
+    sql.exec("CREATE TABLE IF NOT EXISTS chore_preset_days(owner TEXT NOT NULL,day TEXT NOT NULL,PRIMARY KEY(owner,day))");
     let tasks = legacyDailyTasks(room.seed, day);
     const state = this.ctx.storage.transactionSync(() => {
       const inserted=sql.exec("INSERT OR IGNORE INTO daily_chores(owner,day) VALUES(?,?)",user.id,day);
-      if(inserted.rowsWritten)sql.exec("INSERT INTO chore_catalog_days VALUES(?,?)",user.id,day);
-      if(sql.exec("SELECT 1 FROM chore_catalog_days WHERE owner=? AND day=?",user.id,day).toArray().length)tasks=dailyTasks(room.seed,day);
+      if(inserted.rowsWritten){
+        sql.exec("INSERT INTO chore_catalog_days VALUES(?,?)",user.id,day);
+        sql.exec("INSERT INTO chore_preset_days VALUES(?,?)",user.id,day);
+      }
+      if(sql.exec("SELECT 1 FROM chore_catalog_days WHERE owner=? AND day=?",user.id,day).toArray().length)tasks=dailyTasks(room.seed,day, Boolean(sql.exec("SELECT 1 FROM chore_preset_days WHERE owner=? AND day=?",user.id,day).toArray().length));
       const row = sql.exec<{ completed: number; step: number; touched: number; reward: number }>(
         "SELECT completed,step,touched,reward FROM daily_chores WHERE owner=? AND day=?", user.id, day
       ).one();
