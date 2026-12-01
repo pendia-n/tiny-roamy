@@ -52,8 +52,9 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const shifted=seed>>>7;
     const W=11+(seed%3)*.65,D=9+(shifted%3)*.5;
     const orientation=(seed&1) ? 1 : -1;
-    let fruitModel:T.Group|undefined, blade:T.Group|undefined;
-    const slices:T.Object3D[]=[];
+    let fruitModel:T.Group|undefined, blade:T.Group|undefined, cloth:T.Group|undefined;
+    const slices:T.Object3D[][]=[];
+    const marks:T.Mesh[]=[];
     const foods=new Map<string,T.Group>();
     const boardTarget=new T.Vector3(), cuttingCamera=new T.Vector3(), stepPosition=new T.Vector3();
     const pieces=roomPieces.map((piece,index)=>({...piece,x:piece.x*orientation+(index===5?0:((seed>>>(index*3))%5-2)*.11),z:piece.z+(index===5?0:((seed>>>(index*2+9))%5-2)*.11)}));
@@ -204,15 +205,25 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         blade=new T.Group();scene.add(blade);blade.position.set(x+.02,1.052,z+.28);
         item(0x8e9ba0,0,0,0,.23,.016,.063,blade);
         item(0x47362b,-.162,.001,0,.12,.034,.054,blade);
-        for(let slice=0;slice<4;slice++){
-          const piece=new T.Group();scene.add(piece);piece.visible=false;
-          piece.position.set(x+.05+slice*.11,1.063,z+.31);
-          const skin=item(0xb83327,0,0,0,.119,.052,.082,piece,sphere);
-          skin.rotation.y=slice*.33;
-          item(0xffdf9f,0,.012,0,.103,.038,.071,piece,sphere);
-          slices.push(piece);
+        for(const [crust,filling] of [[0xb83327,0xffdf9f],[0xe9b936,0xffe6aa],[0xb76f41,0xf9df9e]]){
+          const pieces=[];
+          for(let index=0;index<4;index++){
+            const piece=new T.Group();scene.add(piece);piece.visible=false;
+            piece.position.set(x+.05+index*.11,1.063,z+.31);
+            const shell=crust===0xb76f41?finish:sphere;
+            item(crust,0,0,0,.119,.052,.082,piece,shell);
+            item(filling,0,.012,0,.103,.038,.071,piece,shell);
+            pieces.push(piece);
+          }
+          slices.push(pieces);
         }
-        fruit.userData.dispose=()=>{peel.dispose();apple.material.dispose();};
+        cloth=new T.Group();cloth.position.set(x-.25,1.014,z-.21);scene.add(cloth);
+        item(0x71a387,0,0,0,.22,.031,.18,cloth,finish);
+        item(0xcbe0cb,0,.016,.028,.202,.007,.018,cloth);
+        for(let index=0;index<3;index++){
+          const mark=item(0x684935,x-.42+index*.42,1.004,z-.22,.21,.012,.16,scene,sphere);
+          marks.push(mark);
+        }
       } else if(kind==='Stove'){
         item(color("stove",0xf1daba),x,h*.5,z,w,h,d);
         if(scalloped("stove"))item(0xf5c986,x,h*.92,z+d*.52,w*.82,.10,.08,scene,sphere);
@@ -261,7 +272,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       event.preventDefault();
       pressed.add(event.code);
       if(event.code==='KeyE'&&!event.repeat){
-        if(choreAction.current && !choreAction.current.busy && choreAction.current.action!=='slice')choreAction.current.run();
+        if(choreAction.current && !choreAction.current.busy && !['slice','polish'].includes(choreAction.current.action))choreAction.current.run();
         else if(around)boardAction.current();
       }
     };
@@ -269,7 +280,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const onCutKey=(event:KeyboardEvent)=>{
       if(event.code!=='Space')return;
       if(closeToStep&&!climbed&&!event.repeat){event.preventDefault();stepIntent.current=true;return;}
-      if(choreAction.current?.action!=='slice'||choreAction.current.busy)return;
+      if(!['slice','polish'].includes(choreAction.current?.action??'')||choreAction.current?.busy)return;
       if(event.target instanceof HTMLElement&&event.target.closest('button,input,textarea,select,dialog'))return;
       event.preventDefault();
       if(event.repeat)return;
@@ -278,23 +289,26 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const offCutKey=(event:KeyboardEvent)=>{
       if(event.code!=='Space'||!keyboardCut)return;
       keyboardCut=false;
-      if(choreAction.current?.action==='slice'&&!choreAction.current.busy)choreAction.current.run();
+      if(choreAction.current&&!choreAction.current.busy&&['slice','polish'].includes(choreAction.current.action))choreAction.current.run();
     };
     window.addEventListener('keydown',onCutKey);
     window.addEventListener('keyup',offCutKey);
     const offKey=(event:KeyboardEvent)=>pressed.delete(event.code);
     const blur=()=>pressed.clear();
     const canvas=renderer.domElement;
-    let cutPointer:number|null=null,cutStart=0,cutProgress=0,cutAt=0;
+    let cutPointer:number|null=null,cutStart=0,cutProgress=0,cutAt=0,strokeDistance=0,previousX=0;
     canvas.addEventListener('pointerdown',event=>{
       canvas.setPointerCapture(event.pointerId);
-      if(choreAction.current?.action==='slice'&&!choreAction.current.busy){
-        cutPointer=event.pointerId;cutStart=event.clientX;cutProgress=0;
+      if(choreAction.current&&!choreAction.current.busy&&['slice','polish'].includes(choreAction.current.action)){
+        cutPointer=event.pointerId;cutStart=event.clientX;previousX=event.clientX;cutProgress=0;strokeDistance=0;
       }else drag=event.clientX;
     });
     canvas.addEventListener('pointermove',event=>{
       if(cutPointer===event.pointerId){
-        cutProgress=Math.min(1,Math.abs(event.clientX-cutStart)/Math.max(45,canvas.clientWidth*.17));
+        strokeDistance+=Math.abs(event.clientX-previousX);previousX=event.clientX;
+        const polishing=choreAction.current?.action==='polish';
+        const motion=polishing?strokeDistance:Math.abs(event.clientX-cutStart);
+        cutProgress=Math.min(1,motion/Math.max(45,canvas.clientWidth*(polishing?.29:.17)));
         return;
       }
       if(drag!==null){yaw-=(event.clientX-drag)*.009;drag=event.clientX;}
@@ -376,13 +390,23 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       look.set(position.x-sn*(third?.7:2),position.y+.47,position.z-cs*(third?.7:2));
       if(initial)camera.position.copy(eye);
 
-      const slicing=choreAction.current?.action==='slice';
+      const slicing=choreAction.current?.action==='slice',polishing=choreAction.current?.action==='polish';
       const progress=slicing?choreAction.current?.step??0:0;
       const chosen=slicing?choreAction.current?.item??'apple':'apple';
       for(const [name,food] of foods){food.visible=name===chosen;if(food.visible)food.scale.setScalar(1-progress*.13);}
       if(fruitModel&&chosen==='apple')fruitModel.scale.setScalar(1-progress*.13);
-      slices.forEach((slice,index)=>slice.visible=Boolean(slicing&&index<progress));
-      if(blade&&slicing){
+      const foodIndex=['apple','banana','cake'].indexOf(chosen);
+      slices.forEach((group,kind)=>group.forEach((slice,index)=>slice.visible=slicing&&kind===foodIndex&&index<progress));
+      marks.forEach((mark,index)=>mark.visible=polishing&&index>=(choreAction.current?.step??0));
+      if(cloth){
+        cloth.visible=polishing;
+        if(polishing){
+          cloth.position.x=boardTarget.x-.71+(choreAction.current?.step??0)*.42+Math.sin(cutProgress*Math.PI*4)*.12;
+          cloth.position.z=boardTarget.z-.35+cutProgress*.12;
+        }
+      }
+      if(blade)blade.visible=!polishing;
+      if(blade&&(slicing||polishing)){
         const stroke=keyboardCut?1:Math.max(cutProgress,Math.max(0,1-(now-cutAt)/320));
         blade.position.set(boardTarget.x-.31+stroke*.37,boardTarget.y+.15-stroke*.2,boardTarget.z+.05);
         blade.rotation.z=-stroke*.36;
@@ -419,7 +443,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       {onPostcard&&!unavailable&&<button onClick={()=>{const image=takePhoto.current?.();if(image)onPostcard(image);}}>Take a postcard photo</button>}
       {(nearStep||onStep)&&<button type="button" onClick={()=>{stepIntent.current=true;}}>{onStep?'Step down':'Climb the kitchen steps'}</button>}
       {chore?.action==='slice' &&<p role="status">Drag across the cutting board, or press and release Space.</p>}
-      {chore&&chore.action!=='slice'&&<button disabled={chore.busy} onClick={chore.run}>{chore.label}</button>}
+      {chore?.action==='polish'&&<p role="status">Rub the tabletop left and right, or press and release Space.</p>}
+      {chore&&!['slice','polish'].includes(chore.action)&&<button disabled={chore.busy} onClick={chore.run}>{chore.label}</button>}
       {nearBoard&&<button onClick={()=>boardAction.current()}>Read letters</button>}
     </div>
     <p>Move with WASD or the arrows. Drag to look around. Press E to do a nearby chore or read the letter board.</p>
