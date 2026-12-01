@@ -40,3 +40,8 @@ dialog select { max-width:100%; margin:.3rem; padding:.35rem; }
 .store-detail fieldset {border:0;padding:0;margin:.35rem 0;}
 .store-detail button {margin:.3rem .4rem .3rem 0;}
 .roamy button.swatch {height:2rem;width:2rem;min-width:2rem;padding:0;border-radius:50%;}
+
+.room-intro{display:grid;grid-template-columns:1fr 1fr;gap:clamp(1.25rem,4vw,4rem);align-items:center;margin:2rem 0;padding:clamp(1rem,4vw,3rem);background:#fff8e4;border:1px solid #c7b18b;border-radius:20px}
+.room-intro h2{font-family:Georgia,serif;font-size:clamp(2rem,5vw,4.7rem);line-height:1;margin:0}
+.room-intro p{line-height:1.55}.room-intro img{display:block;width:100%;border-radius:14px}
+@media(max-width:680px){.room-intro{grid-template-columns:1fr}}

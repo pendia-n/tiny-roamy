@@ -212,7 +212,12 @@ export default function App() {
           <button disabled={busy}>Send letter</button>
         </form>}
       </dialog>
-    </> : <a className="primary" href="/auth/start">Sign in with Balagan</a>}
+    </> : <section className="room-intro">
+      <div><h2>A small person in a very big room.</h2>
+      <p>Explore your own room from floor level, finish daily chores, and use Balagan tokens to furnish it. Visit other rooms and leave a note for the owner.</p>
+      <a className="primary" href="/auth/start">Open your room with Balagan</a></div>
+      <img src="https://balagan.live/arcade/tiny-roamy.jpg" alt="A tiny player exploring an oversized furnished room" />
+    </section>}
     <p role="status">{notice}</p>
   </main>;
 }
