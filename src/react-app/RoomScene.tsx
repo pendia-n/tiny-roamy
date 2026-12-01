@@ -1,0 +1,197 @@
+import { useEffect, useRef, useState } from "react";
+import * as T from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+
+type Piece = { kind: string; x: number; z: number; w: number; d: number; h: number };
+const roomPieces: Piece[] = [
+  {kind:'Sofa',x:-3.9,z:-2.8,w:3,d:1.55,h:1.05},
+  {kind:'Bed',x:3.75,z:2.55,w:2.4,d:2.85,h:.65},
+  {kind:'Stove',x:3.7,z:-3.2,w:1.4,d:1.05,h:.95},
+  {kind:'Table',x:-3.9,z:2.5,w:1.8,d:1.35,h:.95},
+  {kind:'Laundry basket',x:3.65,z:.1,w:.76,d:.76,h:.55},
+  {kind:'Letter board',x:.2,z:-4,w:1.6,d:.48,h:1.2},
+];
+const moves = [['↑','KeyW'],['←','KeyA'],['↓','KeyS'],['→','KeyD']] as const;
+
+export function RoomScene({seed, onBoard, onPostcard}: {seed:number; onBoard:()=>void; onPostcard?:(image:string)=>void}) {
+  const takePhoto=useRef<(()=>string)|null>(null);
+  const panel=useRef<HTMLDivElement>(null);
+  const keys=useRef(new Set<string>());
+  const cameraMode=useRef(false);
+  const boardAction=useRef(onBoard);
+  const [first,setFirst]=useState(false);
+  const [nearBoard,setNearBoard]=useState(false);
+  const [unavailable,setUnavailable]=useState(false);
+  useEffect(()=>{boardAction.current=onBoard;},[onBoard]);
+  useEffect(()=>{
+    const host=panel.current!;
+    let renderer:T.WebGLRenderer;
+    try{renderer=new T.WebGLRenderer({antialias:true});}catch{setUnavailable(true);return;}
+    renderer.setPixelRatio(Math.min(1.6,window.devicePixelRatio || 1));
+    renderer.setClearColor(0xa3c9c1);
+    renderer.toneMapping=T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure=1.35;
+    host.append(renderer.domElement);
+    const scene=new T.Scene();
+    scene.add(new T.HemisphereLight(0xffeed9,0x8292ae,2.4));
+    const sun=new T.DirectionalLight(0xffe6be,2.6);
+    sun.position.set(-5,9,5);scene.add(sun);
+    const camera=new T.PerspectiveCamera(54,1,.04,65);
+    const palette=[0xbb604b,0x518a77,0x7394af,0xe3aa55,0xa67daa];
+    const shifted=seed>>>7;
+    const W=11+(seed%3)*.65,D=9+(shifted%3)*.5;
+    const orientation=(seed&1) ? 1 : -1;
+    const pieces=roomPieces.map((piece,index)=>({...piece,x:piece.x*orientation+(index===5?0:((seed>>>(index*3))%5-2)*.11),z:piece.z+(index===5?0:((seed>>>(index*2+9))%5-2)*.11)}));
+    const geometry=new RoundedBoxGeometry(1,1,1,2,.075);
+    const sphere=new T.SphereGeometry(1,14,9);
+    const materials=new Map<number,T.MeshStandardMaterial>();
+    function item(color:number,x:number,y:number,z:number,w:number,h:number,d:number,parent:T.Object3D=scene,shape:T.BufferGeometry=geometry) {
+      let material=materials.get(color);
+      if(!material){material=new T.MeshStandardMaterial({color,roughness:.74});materials.set(color,material);}
+      const mesh=new T.Mesh(shape,material);
+      mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);
+      return mesh;
+    }
+    item(0xad8155,0,-.17,0,W,.32,D);
+    for(let i=0;i<20;i++)item(i%3===0?0xd4ad79:0xe1bb87,0,-.045,(i-9.5)*D/20,W,.09,D/20-.012);
+    const wall=palette[(seed>>>4)%palette.length]!;
+    item(wall,0,1.35,-D/2,W,2.7,.16);
+    item(wall,-W/2,1.35,0,.16,2.7,D);
+    item(wall,W/2,1.35,0,.16,2.7,D);
+    for(let i=-1;i<=1;i++)item(0xadccd1,i*.76,1.85,-D/2+.11,.7,1.0,.07);
+    item(0xf4ddae,0,1.3,-D/2+.12,2.38,.13,.16);
+    item(0x86a688,0,.01,1.2,4.2,.03,3.8);
+    const marker=new T.Group();
+    for(const piece of pieces){
+      const {x,z,w,d,h,kind}=piece;
+      const accent=palette[(seed+Math.round(Math.abs(z)*4))%palette.length]!;
+      if(kind==='Sofa'){
+        item(accent,x,.32,z,w,.46,d);item(accent,x,.78,z-d*.38,w,.56,.30);
+        for(const side of [-1,1]){
+          item(accent,x+side*w*.43,.56,z,.28,.53,d);
+          item(0xf3cb8b,x+side*.63,.58,z+.16,1.16,.19,d*.66);
+        }
+      } else if(kind==='Bed'){
+        item(0x8c644c,x,.21,z,w,.4,d);
+        item(0xf4dfb8,x,.49,z,w,.22,d);
+        item(accent,x,.63,z+.43,w,.16,d*.66);
+        for(const side of [-1,1])item(0xffedcd,x+side*.49,.66,z-.88,.8,.18,.55);
+      } else if(kind==='Table'){
+        item(0x8e5e3d,x,.91,z,w,.16,d);
+        for(const dx of [-.7,.7])for(const dz of [-.47,.47])item(0x866044,x+dx,.41,z+dz,.12,.82,.12);
+        item(0xe56b49,x+.31,1.06,z,.13,.13,.13,scene,sphere);
+        item(0x669073,x-.51,1.05,z+.23,.31,.045,.24);
+      } else if(kind==='Stove'){
+        item(0xf1daba,x,h*.5,z,w,h,d);
+        item(0x34454b,x,.48,z+d*.52,w*.74,.48,.07);
+        for(const i of [-1,1]){
+          item(0x34454b,x+i*.32,h,z,.22,.025,.22,scene,sphere);
+          item(0x5c5350,x+i*.32,.8,z+d*.55,.08,.08,.08,scene,sphere);
+        }
+      } else if(kind==='Letter board'){
+        marker.position.set(x,0,z);scene.add(marker);
+        item(0x754d38,0,.73,0,w,.86,.15,marker);
+        for(const side of [-1,1])item(0x754d38,side*.6,.43,0,.11,.86,.12,marker);
+        for(let i=-1;i<=1;i++)item(0xffe5a9,i*.39,.79+i*.06,.09,.26,.25,.025,marker).rotation.z=i*.13;
+      } else {
+        item(0xd19c61,x,.25,z,.79,.5,.75);
+        for(let i=0;i<5;i++)item(0xf0c487,x,.13+i*.08,z+.39,.77,.024,.016);
+        item(accent,x,.48,z,.32,.11,.35);
+      }
+    }
+    const avatar=new T.Group();
+    scene.add(avatar);
+    const body=item(0x456da0,0,.22,0,.22,.28,.13,avatar);
+    item(0xe7ac82,0,.43,0,.105,.108,.103,avatar,sphere);
+    item(0x624137,0,.50,-.018,.109,.05,.101,avatar,sphere);
+    const legs=[-1,1].map(side=>item(0x333851,side*.056,.071,0,.069,.17,.073,avatar));
+    const position=new T.Vector3(0,0,2.3), speed=new T.Vector2();
+    const look=new T.Vector3(), eye=new T.Vector3();
+    const pressed=keys.current;
+    let yaw=0,appliedYaw=0,frame=0,last=0,around=false,drag: number | null=null;
+    const active=new Set<string>(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyE','KeyQ']);
+    const onKey=(event:KeyboardEvent)=>{
+      if(event.target instanceof HTMLElement && (event.target.closest('input,textarea,dialog,select')||document.querySelector('dialog[open]')))return;
+      if(!active.has(event.code))return;
+      event.preventDefault();
+      pressed.add(event.code);
+      if(event.code==='KeyE'&&around&&!event.repeat)boardAction.current();
+    };
+    const offKey=(event:KeyboardEvent)=>pressed.delete(event.code);
+    const blur=()=>pressed.clear();
+    const canvas=renderer.domElement;
+    canvas.addEventListener('pointerdown',event=>{drag=event.clientX;canvas.setPointerCapture(event.pointerId);});
+    canvas.addEventListener('pointermove',event=>{if(drag!==null){yaw-=(event.clientX-drag)*.009;drag=event.clientX;}});
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,()=>{drag=null;});
+    window.addEventListener('keydown',onKey);window.addEventListener('keyup',offKey);window.addEventListener('blur',blur);
+    const resize=new ResizeObserver(()=>{
+      const w=host.clientWidth,h=host.clientHeight;
+      if(w>0&&h>0){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
+    });resize.observe(host);
+    const blocked=(x:number,z:number)=>Math.abs(x)>W/2-.23||Math.abs(z)>D/2-.26||
+      pieces.some(piece=>Math.abs(x-piece.x)<piece.w/2+.13&&Math.abs(z-piece.z)<piece.d/2+.13);
+    const board=pieces.find(piece=>piece.kind==='Letter board')!;
+    takePhoto.current=()=>{
+      renderer.render(scene,camera);
+      const snapshot=document.createElement('canvas');
+      const scale=Math.min(1,640/renderer.domElement.width,640/renderer.domElement.height);
+      snapshot.width=Math.max(1,Math.round(renderer.domElement.width*scale));
+      snapshot.height=Math.max(1,Math.round(renderer.domElement.height*scale));
+      snapshot.getContext('2d')!.drawImage(renderer.domElement,0,0,snapshot.width,snapshot.height);
+      return snapshot.toDataURL('image/jpeg',.72);
+    };
+    function draw(now:number){
+      const initial=last===0;
+      const dt=last?Math.min(.045,(now-last)/1000):.016;last=now;
+      const f=Number(pressed.has('KeyW')||pressed.has('ArrowUp'))-Number(pressed.has('KeyS')||pressed.has('ArrowDown'));
+      const r=Number(pressed.has('KeyD')||pressed.has('ArrowRight'))-Number(pressed.has('KeyA')||pressed.has('ArrowLeft'));
+      if(pressed.has('KeyQ'))yaw+=dt*1.6;
+      appliedYaw=T.MathUtils.damp(appliedYaw,yaw,12,dt);
+      const sn=Math.sin(appliedYaw),cs=Math.cos(appliedYaw);
+      const norm=Math.max(1,Math.hypot(f,r));
+      speed.x=T.MathUtils.damp(speed.x,(r*cs-f*sn)*1.95/norm,14,dt);
+      speed.y=T.MathUtils.damp(speed.y,(-f*cs-r*sn)*1.95/norm,14,dt);
+      if(!blocked(position.x+speed.x*dt,position.z))position.x+=speed.x*dt;
+      if(!blocked(position.x,position.z+speed.y*dt))position.z+=speed.y*dt;
+      const walking=speed.length();
+      avatar.position.copy(position);
+      avatar.rotation.y=appliedYaw;
+      body.position.y=.22+Math.sin(now*.016)*walking*.014;
+      legs.forEach((leg,i)=>leg.rotation.x=Math.sin(now*.013+i*Math.PI)*walking*.25);
+      const wanted=Math.hypot(position.x-board.x,position.z-board.z)<1.17;
+      if(wanted!==around){around=wanted;setNearBoard(wanted);}
+      avatar.visible=!cameraMode.current;
+      const third=!cameraMode.current;
+      const distance=third?1.95:.015;
+      const cameraX=position.x+sn*distance,cameraZ=position.z+cs*distance;
+      eye.set(T.MathUtils.clamp(cameraX,-W/2+.16,W/2-.16),third?1.43:.47,T.MathUtils.clamp(cameraZ,-D/2+.16,D/2-.16));
+      look.set(position.x-sn*(third?.7:2),third?.47:.47,position.z-cs*(third?.7:2));
+      if(initial)camera.position.copy(eye);
+      camera.position.lerp(eye,1-Math.exp(-11*dt));
+      camera.lookAt(look);
+      renderer.render(scene,camera);
+      frame=requestAnimationFrame(draw);
+    }
+    frame=requestAnimationFrame(draw);
+    return ()=>{
+      takePhoto.current=null;
+      cancelAnimationFrame(frame);resize.disconnect();pressed.clear();
+      window.removeEventListener('keydown',onKey);window.removeEventListener('keyup',offKey);window.removeEventListener('blur',blur);
+      geometry.dispose();sphere.dispose();materials.forEach(material=>material.dispose());renderer.dispose();canvas.remove();
+    };
+  },[seed]);
+
+  return <section className="room-scene" aria-label="Playable room">
+    <div ref={panel} className="room-viewport" />
+    {unavailable && <p>WebGL is unavailable. You can still open the room’s letter board.</p>}
+    <div className="room-controls">
+      {moves.map(([label,code])=><button key={code} aria-label={'Move '+label}
+        onPointerDown={event=>{event.currentTarget.setPointerCapture(event.pointerId);keys.current.add(code);}}
+        onPointerUp={()=>keys.current.delete(code)} onLostPointerCapture={()=>keys.current.delete(code)}>{label}</button>)}
+      <button onClick={()=>{cameraMode.current=!cameraMode.current;setFirst(cameraMode.current);}}>{first?'Third person':'First person'}</button>
+      {onPostcard&&!unavailable&&<button onClick={()=>{const image=takePhoto.current?.();if(image)onPostcard(image);}}>Take a postcard photo</button>}
+      {nearBoard&&<button onClick={()=>boardAction.current()}>Read letters</button>}
+    </div>
+    <p>Move with WASD or the arrows. Drag to look around. Press E at the letter board.</p>
+  </section>;
+}

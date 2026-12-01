@@ -18,12 +18,16 @@ export class RoomDirectory extends DurableObject<Bindings> {
         author TEXT NOT NULL, body TEXT NOT NULL, private INTEGER NOT NULL, created INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS letters_room_order ON letters(room,id);
+      CREATE TABLE IF NOT EXISTS postcards (
+        letter INTEGER PRIMARY KEY REFERENCES letters(id) ON DELETE CASCADE,
+        jpeg BLOB NOT NULL
+      );
     `);
   }
 
   async fetch(request: Request): Promise<Response> {
-    const { user, route, room, letter } = await request.json<{
-      user: Person; route: string; room?: string; letter?: { body?: string; private?: boolean };
+    const { user, route, room, letter, photoId } = await request.json<{
+      user: Person; route: string; room?: string; letter?: { body?: string; private?: boolean; photo?: string }; photoId?: number;
     }>();
     const sql = this.ctx.storage.sql;
     if (route === "join") {
@@ -39,19 +43,36 @@ export class RoomDirectory extends DurableObject<Bindings> {
     if (typeof room !== "string" || !sql.exec("SELECT 1 FROM rooms WHERE owner=?", room).toArray().length) {
       return json({ error: "Room unavailable." }, 404);
     }
+    if (route === "photo") {
+      const match = sql.exec<{ jpeg: ArrayBuffer }>(`SELECT p.jpeg FROM postcards p JOIN letters l ON l.id=p.letter
+        WHERE l.room=? AND l.id=? AND (l.private=0 OR l.room=?)`, room, photoId ?? 0, user.id).toArray()[0];
+      return match ? new Response(match.jpeg, { headers: {
+        "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store",
+      } }) : json({ error: "Postcard unavailable." }, 404);
+    }
     if (route === "send") {
       const body = typeof letter?.body === "string" ? letter.body.trim() : "";
       if (!body || [...body].length > 300 || typeof letter?.private !== "boolean" || room === user.id) {
         return json({ error: "Write a letter of up to 300 characters while visiting another room." }, 400);
       }
+      let photo: Uint8Array<ArrayBuffer> | undefined;
+      if (letter.photo !== undefined) {
+        try {
+          if (typeof letter.photo !== "string" || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(letter.photo)) throw new Error();
+          photo = Uint8Array.from(atob(letter.photo.slice(23)), value => value.charCodeAt(0));
+          if (photo.byteLength > 120_000 || photo[0] !== 255 || photo[1] !== 216 || photo.at(-2) !== 255 || photo.at(-1) !== 217) throw new Error();
+        } catch { return json({ error: "The postcard snapshot is invalid." }, 400); }
+      }
       this.ctx.storage.transactionSync(() => {
-        sql.exec("INSERT INTO letters(room, author, body, private, created) VALUES(?,?,?,?,?)",
-          room, user.username, body, Number(letter.private), Date.now());
+        const { id } = sql.exec<{ id: number }>("INSERT INTO letters(room, author, body, private, created) VALUES(?,?,?,?,?) RETURNING id",
+          room, user.username, body, Number(letter.private), Date.now()).one();
+        if (photo) sql.exec("INSERT INTO postcards(letter,jpeg) VALUES(?,?)", id, photo.buffer);
+        sql.exec("DELETE FROM postcards WHERE letter IN (SELECT id FROM letters WHERE room=? AND id NOT IN (SELECT id FROM letters WHERE room=? ORDER BY id DESC LIMIT 50))", room, room);
         sql.exec("DELETE FROM letters WHERE room=? AND id NOT IN (SELECT id FROM letters WHERE room=? ORDER BY id DESC LIMIT 50)", room, room);
       });
     }
     return json({ letters: sql.exec(
-      "SELECT id, author, body, private, created FROM letters WHERE room=? AND (private=0 OR room=?) ORDER BY id",
+      "SELECT id, author, body, private, created, EXISTS(SELECT 1 FROM postcards WHERE letter=id) AS photo FROM letters WHERE room=? AND (private=0 OR room=?) ORDER BY id",
       room, user.id
     ).toArray() });
   }
@@ -64,7 +85,7 @@ export default {
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     const route = url.pathname.slice(5);
     const send = route === "send";
-    if (!["join", "visit", "letters", "send"].includes(route)) return json({ error: "Unknown route." }, 404);
+    if (!["join", "visit", "letters", "send", "photo"].includes(route)) return json({ error: "Unknown route." }, 404);
     if (request.method !== (send ? "POST" : "GET")) return json({ error: "Method not allowed." }, 405);
     if (send && request.headers.get("Origin") !== url.origin) return json({ error: "Invalid origin." }, 403);
     const user = await gameUser(request, env, "tiny-roamy");
@@ -72,12 +93,12 @@ export default {
     let letter;
     if (send) {
       const input = await request.text();
-      if (input.length > 4096) return json({ error: "Letter too large." }, 413);
+      if (input.length > 164_096) return json({ error: "Letter too large." }, 413);
       try { letter = JSON.parse(input); } catch { return json({ error: "Invalid letter." }, 400); }
     }
     return env.ROOMS.get(env.ROOMS.idFromName("directory")).fetch("https://rooms.internal/", {
       method: "POST",
-      body: JSON.stringify({ user, route, room: url.searchParams.get("room"), letter }),
+      body: JSON.stringify({ user, route, room: url.searchParams.get("room"), letter, photoId: Number(url.searchParams.get("id")) }),
     });
   },
 };
