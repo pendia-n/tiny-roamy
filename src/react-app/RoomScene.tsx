@@ -409,14 +409,24 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         const destination=pieces.find(piece=>piece.kind===targetRef.current);
         if(destination)guideTo(destination);
       }
-      const waypoint=route[0];
-      if(waypoint){
-        const dx=waypoint.x-position.x,dz=waypoint.y-position.z,remaining=Math.hypot(dx,dz);
-        if(remaining<.055){route.shift();speed.set(0,0);}
-        else speed.set(dx/remaining*1.95,dz/remaining*1.95);
+      if(route.length){
+        let distance=dt*2.7;
+        while(route.length&&distance>0){
+          const waypoint=route[0]!;
+          const dx=waypoint.x-position.x,dz=waypoint.y-position.z,remaining=Math.hypot(dx,dz);
+          if(remaining<=distance){
+            position.x=waypoint.x;position.z=waypoint.y;
+            distance-=remaining;route.shift();
+          }else{
+            position.x+=dx*distance/remaining;position.z+=dz*distance/remaining;
+            distance=0;
+          }
+        }
+        speed.set(0,0);
+      }else{
+        if(!blocked(position.x+speed.x*dt,position.z))position.x+=speed.x*dt;
+        if(!blocked(position.x,position.z+speed.y*dt))position.z+=speed.y*dt;
       }
-      if(!blocked(position.x+speed.x*dt,position.z))position.x+=speed.x*dt;
-      if(!blocked(position.x,position.z+speed.y*dt))position.z+=speed.y*dt;
       const near=Math.hypot(position.x-stepPosition.x,position.z-stepPosition.z)<1.17;
       if(near!==closeToStep){closeToStep=near;setNearStep(near);}
       if(stepIntent.current){
@@ -428,7 +438,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       }
       if(climbed&&!near){climbed=false;setOnStep(false);}
       position.y=T.MathUtils.damp(position.y,climbed?stepPosition.y:0,9,dt);
-      const walking=speed.length();
+      const walking=route.length?2.7:speed.length();
       avatar.position.copy(position);
       avatar.rotation.y=appliedYaw;
       body.position.y=.22+Math.sin(now*.016)*walking*.014;
