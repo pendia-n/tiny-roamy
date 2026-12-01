@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import "./App.css";
 import type { Task } from "../daily-tasks";
+import { furniture, palettes, styles, defaultLook, type Furnishings, type Look } from "../furnishings";
+import { startRoomMusic } from "./music";
 import { RoomScene } from "./RoomScene";
 
-type Room = { owner: string; name: string; seed: number; layout_version: number };
+type Room = { owner: string; name: string; seed: number; layout_version: number; furnishings?: Furnishings };
 type Letter = { id: number; author: string; body: string; private: number; photo: number };
 type Journal = { day:string; total:number; task:Task|null; completed:number; step:number; reward:number };
 const actions: Record<string,string> = {
@@ -12,6 +14,9 @@ const actions: Record<string,string> = {
   stack:'Stack a cushion',dust:'Dust a cushion',pin:'Pin a decoration',paint:'Paint a stroke',
 };
 type RoomResult = { room: Room | null; viewer: string };
+
+type Customization = RoomResult & { owned:{slot:string;style:number}[];look?:Look };
+const ownsStyle=(owned:Customization["owned"],slot:string,style:number)=>owned.some(item=>item.slot===slot&&item.style===style);
 
 async function api<T>(route: string, room?: string, body?: unknown): Promise<T> {
   const response = await fetch('/api/' + route + (room ? '?' + new URLSearchParams({ room }) : ''), body ? {
@@ -28,6 +33,13 @@ export default function App() {
   const [letters, setLetters] = useState<Letter[]>([]);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [custom,setCustom]=useState<Customization>();
+  const [look,setLook]=useState<Look>(defaultLook);
+  const [slot,setSlot]=useState<(typeof furniture)[number]["id"]>("sofa");
+  const [style,setStyle]=useState(0);
+  const [music,setMusic]=useState(false);
+  const stopMusic=useRef<(()=>void)|null>(null);
+  const stylesPanel=useRef<HTMLDialogElement>(null);
   const [journal,setJournal]=useState<Journal>();
   const [station,setStation]=useState('');
   const [photo, setPhoto] = useState('');
@@ -35,16 +47,38 @@ export default function App() {
   const [onlyOwner, setOnlyOwner] = useState(false);
   const board = useRef<HTMLDialogElement>(null);
   const room = place?.room;
+  const selectedItem=furniture.find(item=>item.id===slot)!;
+  const alreadyOwned=ownsStyle(custom?.owned??[],slot,style);
   const guest = Boolean(room && room.owner !== place?.viewer);
 
   useEffect(() => {
     let live = true;
     api<RoomResult>('join').then(result => {
       if (live) { setPlace(result); setHome(result); }
-      return api<Journal>('chores');
-    }).then(result=>{if(live)setJournal(result);}).catch(error => { if (live) setNotice(error.message); });
+      return Promise.all([api<Journal>('chores'),api<Customization>('styles')]);
+    }).then(([nextJournal,data])=>{if(live){setJournal(nextJournal);setCustom(data);setLook(data.look??defaultLook);}}).catch(error => { if (live) setNotice(error.message); });
     return () => { live = false; };
   }, []);
+
+  useEffect(()=>()=>stopMusic.current?.(),[]);
+  function toggleMusic(){
+    if(stopMusic.current){stopMusic.current();stopMusic.current=null;setMusic(false);return;}
+    try {stopMusic.current=startRoomMusic();setMusic(true);}
+    catch {setNotice('Music is unavailable on this device.');}
+  }
+
+  async function customize(route:string, body:unknown){
+    if(busy)return;
+    setBusy(true);
+    try {
+      const updated=await api<Customization>(route,undefined,body);
+      setCustom(updated);setHome(updated);
+      if(!guest)setPlace(updated);
+      setLook(updated.look??defaultLook);
+      setNotice(route==='avatar'?'Avatar saved.':'Room style saved.');
+    } catch (error) {setNotice((error as Error).message);}
+    finally {setBusy(false);}
+  }
 
   async function work() {
     if (!journal?.task || guest || journal.task.station !== station || busy) return;
@@ -100,8 +134,10 @@ export default function App() {
         <button disabled={busy} onClick={visit}>Visit another room</button>
         {guest && <button onClick={() => { board.current?.close(); setPlace(home); setStation(''); setPhoto(''); setNotice(''); }}>Go home</button>}
         <button disabled={busy} onClick={showBoard}>Open letter board</button>
+        {!guest&&<button disabled={busy} onClick={()=>{setNotice('');stylesPanel.current?.showModal();}}>Furnish your room</button>}
+        <button onClick={toggleMusic} aria-pressed={music}>{music?'Mute music':'Play music'}</button>
       </nav>
-      <RoomScene key={room.owner} seed={room.seed} onBoard={showBoard} onStation={setStation}
+      <RoomScene key={room.owner} seed={room.seed} furnishings={room.furnishings} lookStyle={look} onBoard={showBoard} onStation={setStation}
         chore={!guest && journal?.task && journal.task.station === station ? {label:actions[journal.task.action],run:work,busy} : undefined}
         onPostcard={guest ? image => {setPhoto(image);void showBoard();} : undefined} />
       {!guest && journal && <section className="journal" aria-label="Daily chores">
@@ -115,6 +151,35 @@ export default function App() {
         </> : <p role="status">{journal.reward===2?'15 tokens added to your Balagan wallet.':'All done. Your wallet credit is pending.'}</p>}
         <button disabled={busy} onClick={()=>api<Journal>('chores').then(setJournal).catch(error=>setNotice(error.message))}>Refresh chores</button>
       </section>}
+      <dialog ref={stylesPanel} aria-labelledby="style-caption">
+        <button className="close" onClick={()=>stylesPanel.current?.close()}>Close</button>
+        <h2 id="style-caption">Furnish your room</h2>
+        <p>Furniture replaces the piece in your room. Switch between styles you own for free.</p>
+        <label>Furniture <select value={slot} onChange={event=>setSlot(event.target.value as typeof slot)}>
+          {furniture.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+        </select></label>
+        <label>Style <select value={style} onChange={event=>setStyle(Number(event.target.value))}>
+          {styles.flatMap((shape,i)=>palettes.map((palette,j)=>{
+            const number=i*6+j;
+            return <option key={number} value={number}>{shape} · {palette.name}{ownsStyle(custom?.owned??[],slot,number)?' (owned)':''}</option>;
+          }))}
+        </select></label>
+        <p>{room.furnishings?.[slot]===style?'Equipped':alreadyOwned?'In your collection':selectedItem.cost+' Balagan tokens'}</p>
+        <button disabled={busy||room.furnishings?.[slot]===style} onClick={()=>void customize('furnish',{slot,style})}>
+          {alreadyOwned?'Equip style':'Buy and equip'}
+        </button>
+        <button disabled={busy||(room.furnishings?.[slot]??-1)<0} onClick={()=>void customize('furnish',{slot,style:-1})}>Equip original</button>
+        <h3>Your avatar</h3>
+        <p>Change your look for free.</p>
+        <div className="look-options">
+        {([[ 'skin','Skin',4 ],[ 'clothes','Outfit',6 ],[ 'hair','Hair',4 ],[ 'hat','Hat',3 ]] as const).map(([field,label,count])=>
+          <label key={field}>{label} <select value={look[field]} onChange={event=>setLook({...look,[field]:Number(event.target.value)})}>
+            {Array.from({length:count},(_,i)=><option key={i} value={i}>{field==='hat'?['None','Straw','Knit'][i]:label+' '+(i+1)}</option>)}
+          </select></label>)}
+        </div>
+        <button disabled={busy} onClick={()=>void customize('avatar',{look})}>Save avatar</button>
+        <p role="status">{notice}</p>
+      </dialog>
       <dialog ref={board} aria-labelledby="letters-title">
         <button className="close" onClick={() => board.current?.close()}>Close</button>
         <h2 id="letters-title">Letter board</h2>

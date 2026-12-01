@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { furniture, type Look } from "../furnishings";
 import { dailyTasks, villageDay } from "../daily-tasks";
 import { gameAuth, gameUser } from "./auth.mjs";
 
@@ -23,6 +24,17 @@ export class RoomDirectory extends DurableObject<Bindings> {
         owner TEXT NOT NULL, day TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0,
         step INTEGER NOT NULL DEFAULT 0, touched INTEGER NOT NULL DEFAULT 0,
         reward INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(owner, day)
+      );
+      CREATE TABLE IF NOT EXISTS furniture_owned (
+        owner TEXT NOT NULL, slot TEXT NOT NULL, style INTEGER NOT NULL,
+        purchase TEXT NOT NULL, paid INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(owner,slot,style)
+      );
+      CREATE TABLE IF NOT EXISTS furniture_equipped (
+        owner TEXT NOT NULL, slot TEXT NOT NULL, style INTEGER NOT NULL, PRIMARY KEY(owner,slot)
+      );
+      CREATE TABLE IF NOT EXISTS avatar (
+        owner TEXT PRIMARY KEY, skin INTEGER NOT NULL, clothes INTEGER NOT NULL,
+        hair INTEGER NOT NULL, hat INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS postcards (
         letter INTEGER PRIMARY KEY REFERENCES letters(id) ON DELETE CASCADE,
@@ -69,21 +81,64 @@ export class RoomDirectory extends DurableObject<Bindings> {
     return json({ day, total:tasks.length, task:tasks[state.completed] ?? null, completed:state.completed, step:state.step, reward:state.reward });
   }
 
+  decorated(room: {owner: string; seed: number; name: string; layout_version: number}) {
+    const sql = this.ctx.storage.sql;
+    const equipped = sql.exec<{slot:string;style:number}>("SELECT slot,style FROM furniture_equipped WHERE owner=?", room.owner).toArray();
+    return {...room, furnishings:Object.fromEntries(equipped.map(item=>[item.slot,item.style]))};
+  }
+
+  async customize(user:Person, route:string, input?: {slot?:string;style?:number;look?:Look}) {
+    const sql=this.ctx.storage.sql;
+    const room=sql.exec<{owner:string;seed:number;name:string;layout_version:number}>("SELECT * FROM rooms WHERE owner=?",user.id).toArray()[0];
+    if(!room)return json({error:"Open your room first."},404);
+    if(route==="furnish"){
+      const item=furniture.find(option=>option.id===input?.slot);
+      const style=input?.style;
+      if(!item||typeof style!=="number"||!Number.isInteger(style)||style< -1||style>=12)return json({error:"Unknown furniture style."},400);
+      if(style>=0){
+        sql.exec("INSERT OR IGNORE INTO furniture_owned(owner,slot,style,purchase) VALUES(?,?,?,?)",user.id,item.id,style,crypto.randomUUID());
+        const order=sql.exec<{purchase:string;paid:number}>("SELECT purchase,paid FROM furniture_owned WHERE owner=? AND slot=? AND style=?",user.id,item.id,style).one();
+        if(!order.paid){
+          const charge=await this.env.BALAGAN_WALLET.fetch("https://wallet.internal/roamy-furniture",{
+            method:"POST",body:JSON.stringify({userId:user.id,game:"tiny-roamy",runId:order.purchase,slot:item.id}),
+          }).catch(()=>null);
+          if(!charge?.ok)return json({error:charge?.status===402?"You need "+item.cost+" Balagan tokens.":"The wallet could not confirm the purchase. Try again."},charge?.status===402?402:503);
+          sql.exec("UPDATE furniture_owned SET paid=1 WHERE owner=? AND slot=? AND style=?",user.id,item.id,style);
+        }
+      }
+      sql.exec(`INSERT INTO furniture_equipped(owner,slot,style) VALUES(?,?,?)
+        ON CONFLICT(owner,slot) DO UPDATE SET style=excluded.style`,user.id,item.id,style);
+    }
+    if(route==="avatar"){
+      const look=input?.look;
+      if(!look||!([look.skin,look.clothes,look.hair,look.hat].every((v,i)=>Number.isInteger(v)&&v>=0&&v<([4,6,4,3][i]??0))))return json({error:"Unknown avatar style."},400);
+      sql.exec(`INSERT INTO avatar VALUES(?,?,?,?,?)
+        ON CONFLICT(owner) DO UPDATE SET skin=excluded.skin,clothes=excluded.clothes,hair=excluded.hair,hat=excluded.hat`,
+        user.id,look.skin,look.clothes,look.hair,look.hat);
+    }
+    return json({
+      room:this.decorated(room),viewer:user.id,
+      owned:sql.exec("SELECT slot,style FROM furniture_owned WHERE owner=? AND paid=1",user.id).toArray(),
+      look:sql.exec("SELECT skin,clothes,hair,hat FROM avatar WHERE owner=?",user.id).toArray()[0],
+    });
+  }
+
   async fetch(request: Request): Promise<Response> {
-    const { user, route, room, letter, photoId, move } = await request.json<{
-      user: Person; route: string; room?: string; letter?: { body?: string; private?: boolean; photo?: string }; photoId?: number; move?: { task?: string; step?: number; day?: string };
+    const { user, route, room, letter, photoId, move, customization } = await request.json<{
+      user: Person; route: string; room?: string; letter?: { body?: string; private?: boolean; photo?: string }; photoId?: number; move?: { task?: string; step?: number; day?: string }; customization?: {slot?:string;style?:number;look?:Look};
     }>();
     const sql = this.ctx.storage.sql;
     if (route === "chores" || route === "chore") return this.chores(user, move);
+    if (["styles","furnish","avatar"].includes(route)) return this.customize(user,route,customization);
     if (route === "join") {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
       sql.exec(`INSERT INTO rooms VALUES (?,?,?,1)
         ON CONFLICT(owner) DO UPDATE SET name=excluded.name`, user.id, user.username, seed);
-      return json({ room: sql.exec("SELECT * FROM rooms WHERE owner=?", user.id).one(), viewer: user.id });
+      return json({ room: this.decorated(sql.exec<{owner:string;seed:number;name:string;layout_version:number}>("SELECT * FROM rooms WHERE owner=?", user.id).one()), viewer: user.id });
     }
     if (route === "visit") {
-      const result = sql.exec("SELECT * FROM rooms WHERE owner <> ? AND owner <> ? ORDER BY RANDOM() LIMIT 1", user.id, room ?? "").toArray();
-      return json({ room: result[0] ?? null, viewer: user.id });
+      const result = sql.exec<{owner:string;seed:number;name:string;layout_version:number}>("SELECT * FROM rooms WHERE owner <> ? AND owner <> ? ORDER BY RANDOM() LIMIT 1", user.id, room ?? "").toArray();
+      return json({ room: result[0] ? this.decorated(result[0]) : null, viewer: user.id });
     }
     if (typeof room !== "string" || !sql.exec("SELECT 1 FROM rooms WHERE owner=?", room).toArray().length) {
       return json({ error: "Room unavailable." }, 404);
@@ -129,8 +184,8 @@ export default {
     if (url.pathname.startsWith("/auth/")) return await gameAuth(request, env, "tiny-roamy") ?? json({ error: "Unknown route." }, 404);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     const route = url.pathname.slice(5);
-    const send = route === "send" || route === "chore";
-    if (!["join", "visit", "letters", "send", "photo", "chores", "chore"].includes(route)) return json({ error: "Unknown route." }, 404);
+    const send = route === "send" || route === "chore" || route === "furnish" || route === "avatar";
+    if (!["join", "visit", "letters", "send", "photo", "chores", "chore", "styles", "furnish", "avatar"].includes(route)) return json({ error: "Unknown route." }, 404);
     if (request.method !== (send ? "POST" : "GET")) return json({ error: "Method not allowed." }, 405);
     if (send && request.headers.get("Origin") !== url.origin) return json({ error: "Invalid origin." }, 403);
     const user = await gameUser(request, env, "tiny-roamy");
@@ -143,7 +198,7 @@ export default {
     }
     return env.ROOMS.get(env.ROOMS.idFromName("directory")).fetch("https://rooms.internal/", {
       method: "POST",
-      body: JSON.stringify({ user, route, room: url.searchParams.get("room"), letter, move: route === "chore" ? letter : undefined, photoId: Number(url.searchParams.get("id")) }),
+      body: JSON.stringify({ user, route, room: url.searchParams.get("room"), letter, move: route === "chore" ? letter : undefined, customization: route === "furnish" || route === "avatar" ? letter : undefined, photoId: Number(url.searchParams.get("id")) }),
     });
   },
 };
