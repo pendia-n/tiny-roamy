@@ -16,7 +16,7 @@ const roomPieces: Piece[] = [
 ];
 const moves = [['↑','KeyW'],['←','KeyA'],['↓','KeyS'],['→','KeyD']] as const;
 
-export function RoomScene({seed, onBoard, onPostcard, onStation, chore, furnishings, lookStyle}: {seed:number; onBoard:()=>void; onPostcard?:(image:string)=>void; onStation?:(station:string)=>void; chore?:{label:string;run:()=>void;busy:boolean}; furnishings?:Furnishings; lookStyle:Look}) {
+export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, chore, furnishings, lookStyle}: {seed:number; onBoard:()=>void; onPostcard?:(image:string)=>void; onStation?:(station:string)=>void; targetStation?:string; chore?:{label:string;run:()=>void;busy:boolean}; furnishings?:Furnishings; lookStyle:Look}) {
   const takePhoto=useRef<(()=>string)|null>(null);
   const savedPosition=useRef({x:0,z:2.3,yaw:0});
   const panel=useRef<HTMLDivElement>(null);
@@ -24,6 +24,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, chore, furnishi
   const cameraMode=useRef(false);
   const choreAction=useRef(chore);
   const stationAction=useRef(onStation);
+  const targetRef=useRef(targetStation);
+  useEffect(()=>{targetRef.current=targetStation},[targetStation]);
   const boardAction=useRef(onBoard);
   const [first,setFirst]=useState(false);
   const [nearBoard,setNearBoard]=useState(false);
@@ -242,10 +244,12 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, chore, furnishi
       legs.forEach((leg,i)=>leg.rotation.x=Math.sin(now*.013+i*Math.PI)*walking*.25);
       const wanted=Math.hypot(position.x-board.x,position.z-board.z)<1.17;
       if(wanted!==around){around=wanted;setNearBoard(wanted);}
-      const closest=pieces.find(piece=>Math.hypot(
+      const distanceTo=(piece:typeof pieces[number])=>Math.hypot(
         Math.max(0,Math.abs(position.x-piece.x)-piece.w*.5),
         Math.max(0,Math.abs(position.z-piece.z)-piece.d*.5),
-      )<.48)?.kind??"";
+      );
+      const target=pieces.find(piece=>piece.kind===targetRef.current && distanceTo(piece)<.95);
+      const closest=target?.kind??pieces.find(piece=>distanceTo(piece)<.48)?.kind??"";
       if(closest!==station){station=closest;stationAction.current?.(station);}
       avatar.visible=!cameraMode.current;
       const third=!cameraMode.current;

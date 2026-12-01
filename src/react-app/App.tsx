@@ -127,7 +127,7 @@ export default function App() {
   }
 
   return <main className="roamy">
-    <header><a href="https://balagan.live/">← Back to Balagan</a><h1><img src="/brand.webp" width="48" height="48" alt="" />Tiny Roamy</h1></header>
+    <header><a href="https://balagan.live/">← Back to Balagan</a><h1><img src="/tiny-64ba2c5d7962.svg" width="48" height="48" alt="" />Tiny Roamy</h1></header>
     {room ? <>
       <h2>{guest ? room.name + '’s room' : 'Your room'}</h2>
       <nav aria-label="Room actions">
@@ -137,7 +137,7 @@ export default function App() {
         {!guest&&<button disabled={busy} onClick={()=>{setNotice('');stylesPanel.current?.showModal();}}>Furnish your room</button>}
         <button onClick={toggleMusic} aria-pressed={music}>{music?'Mute music':'Play music'}</button>
       </nav>
-      <RoomScene key={room.owner} seed={room.seed} furnishings={room.furnishings} lookStyle={look} onBoard={showBoard} onStation={setStation}
+      <RoomScene key={room.owner} seed={room.seed} furnishings={room.furnishings} lookStyle={look} onBoard={showBoard} targetStation={journal?.task?.station} onStation={setStation}
         chore={!guest && journal?.task && journal.task.station === station ? {label:actions[journal.task.action],run:work,busy} : undefined}
         onPostcard={guest ? image => {setPhoto(image);void showBoard();} : undefined} />
       {!guest && journal && <section className="journal" aria-label="Daily chores">
@@ -146,7 +146,7 @@ export default function App() {
         <progress value={journal.completed} max={journal.total} aria-label="Daily chores completed" />
         {journal.task ? <>
           <h3>{journal.task.label}</h3>
-          <p>Go to the {journal.task.station.toLowerCase()} · {journal.step} of {journal.task.steps} steps</p>
+          <p>{station===journal.task.station ? "Ready at" : "Move closer to"} the {journal.task.station.toLowerCase()} · {journal.step} of {journal.task.steps} steps</p>
           <button onClick={work} disabled={busy || journal.task.station !== station}>{actions[journal.task.action]}</button>
         </> : <p role="status">{journal.reward===2?'15 tokens added to your Balagan wallet.':'All done. Your wallet credit is pending.'}</p>}
         <button disabled={busy} onClick={()=>api<Journal>('chores').then(setJournal).catch(error=>setNotice(error.message))}>Refresh chores</button>
