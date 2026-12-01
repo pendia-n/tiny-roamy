@@ -1,66 +1,100 @@
-// src/App.tsx
-
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import viteLogo from "/vite.svg";
-import cloudflareLogo from "./assets/Cloudflare_Logo.svg";
-import honoLogo from "./assets/hono.svg";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import "./App.css";
 
-function App() {
-	const [count, setCount] = useState(0);
-	const [name, setName] = useState("unknown");
+type Room = { owner: string; name: string; seed: number; layout_version: number };
+type Letter = { id: number; author: string; body: string; private: number };
+type RoomResult = { room: Room | null; viewer: string };
 
-	return (
-		<>
-			<div>
-				<a href="https://vite.dev" target="_blank">
-					<img src={viteLogo} className="logo" alt="Vite logo" />
-				</a>
-				<a href="https://react.dev" target="_blank">
-					<img src={reactLogo} className="logo react" alt="React logo" />
-				</a>
-				<a href="https://hono.dev/" target="_blank">
-					<img src={honoLogo} className="logo cloudflare" alt="Hono logo" />
-				</a>
-				<a href="https://workers.cloudflare.com/" target="_blank">
-					<img
-						src={cloudflareLogo}
-						className="logo cloudflare"
-						alt="Cloudflare logo"
-					/>
-				</a>
-			</div>
-			<h1>Vite + React + Hono + Cloudflare</h1>
-			<div className="card">
-				<button
-					onClick={() => setCount((count) => count + 1)}
-					aria-label="increment"
-				>
-					count is {count}
-				</button>
-				<p>
-					Edit <code>src/App.tsx</code> and save to test HMR
-				</p>
-			</div>
-			<div className="card">
-				<button
-					onClick={() => {
-						fetch("/api/")
-							.then((res) => res.json() as Promise<{ name: string }>)
-							.then((data) => setName(data.name));
-					}}
-					aria-label="get name"
-				>
-					Name from API is: {name}
-				</button>
-				<p>
-					Edit <code>worker/index.ts</code> to change the name
-				</p>
-			</div>
-			<p className="read-the-docs">Click on the logos to learn more</p>
-		</>
-	);
+async function api<T>(route: string, room?: string, body?: unknown): Promise<T> {
+  const response = await fetch('/api/' + route + (room ? '?' + new URLSearchParams({ room }) : ''), body ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  } : undefined);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? 'Tiny Roamy could not open this room.');
+  return result;
 }
 
-export default App;
+export default function App() {
+  const [place, setPlace] = useState<RoomResult | null>(null);
+  const [home, setHome] = useState<RoomResult | null>(null);
+  const [letters, setLetters] = useState<Letter[]>([]);
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [text, setText] = useState('');
+  const [onlyOwner, setOnlyOwner] = useState(false);
+  const board = useRef<HTMLDialogElement>(null);
+  const room = place?.room;
+  const guest = Boolean(room && room.owner !== place?.viewer);
+
+  useEffect(() => {
+    let live = true;
+    api<RoomResult>('join').then(result => {
+      if (live) { setPlace(result); setHome(result); }
+    }).catch(error => { if (live) setNotice(error.message); });
+    return () => { live = false; };
+  }, []);
+
+  async function visit() {
+    setBusy(true);
+    try {
+      const result = await api<RoomResult>('visit', room?.owner);
+      if (result.room) { board.current?.close(); setPlace(result); setNotice(''); }
+      else setNotice('There is no other room to visit yet.');
+    } catch (error) { setNotice((error as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function showBoard() {
+    if (!room) return;
+    setLetters([]);
+    setText('');
+    setOnlyOwner(false);
+    setBusy(true);
+    try {
+      setLetters((await api<{letters: Letter[]}>('letters', room.owner)).letters);
+      board.current?.showModal();
+    } catch (error) { setNotice((error as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (!room || busy) return;
+    setBusy(true);
+    try {
+      const result = await api<{letters: Letter[]}>('send', room.owner, { body: text, private: onlyOwner });
+      setLetters(result.letters);
+      setText('');
+      setNotice(onlyOwner ? 'Private letter sent to the room owner.' : 'Letter added.');
+    } catch (error) { setNotice((error as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  return <main className="roamy">
+    <header><a href="https://balagan.live/">← Back to Balagan</a><h1>Tiny Roamy</h1></header>
+    {room ? <>
+      <h2>{guest ? room.name + '’s room' : 'Your room'}</h2>
+      <nav aria-label="Room actions">
+        <button disabled={busy} onClick={visit}>Visit another room</button>
+        {guest && <button onClick={() => { board.current?.close(); setPlace(home); setNotice(''); }}>Go home</button>}
+        <button disabled={busy} onClick={showBoard}>Open letter board</button>
+      </nav>
+      <dialog ref={board} aria-labelledby="letters-title">
+        <button className="close" onClick={() => board.current?.close()}>Close</button>
+        <h2 id="letters-title">Letter board</h2>
+        <p role="status">{notice}</p>
+        {letters.length === 0 && <p>No visible letters yet.</p>}
+        <ol>{letters.map(letter => <li key={letter.id}>
+          <div>Dear {room.name}, {letter.private === 1 && <small>Owner only</small>}</div>
+          <p>{letter.body}</p><div>Bests, {letter.author}</div>
+        </li>)}</ol>
+        {guest && <form onSubmit={send}>
+          <label>Dear {room.name},<textarea value={text} onChange={event => setText(event.target.value)} maxLength={300} required /></label>
+          <label><input type="checkbox" checked={onlyOwner} onChange={event => setOnlyOwner(event.target.checked)} /> Owner only</label>
+          <button disabled={busy}>Send letter</button>
+        </form>}
+      </dialog>
+    </> : <a className="primary" href="/auth/start">Sign in with Balagan</a>}
+    <p role="status">{notice}</p>
+  </main>;
+}
