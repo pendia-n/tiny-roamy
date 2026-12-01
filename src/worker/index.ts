@@ -81,6 +81,17 @@ export class RoomDirectory extends DurableObject<Bindings> {
     return json({ day, total:tasks.length, task:tasks[state.completed] ?? null, completed:state.completed, step:state.step, reward:state.reward });
   }
 
+  async openRoom(owner:Person) {
+    const sql=this.ctx.storage.sql;
+    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("tiny-roamy/layout/v1/"+owner.id));
+    const seed=new DataView(digest).getUint32(0);
+    sql.exec(`INSERT INTO rooms VALUES(?,?,?,1)
+      ON CONFLICT(owner) DO UPDATE SET name=excluded.name`,owner.id,owner.username,seed);
+    return this.decorated(sql.exec<{owner:string;seed:number;name:string;layout_version:number}>(
+      "SELECT * FROM rooms WHERE owner=?",owner.id
+    ).one());
+  }
+
   decorated(room: {owner: string; seed: number; name: string; layout_version: number}) {
     const sql = this.ctx.storage.sql;
     const equipped = sql.exec<{slot:string;style:number}>("SELECT slot,style FROM furniture_equipped WHERE owner=?", room.owner).toArray();
@@ -130,15 +141,19 @@ export class RoomDirectory extends DurableObject<Bindings> {
     const sql = this.ctx.storage.sql;
     if (route === "chores" || route === "chore") return this.chores(user, move);
     if (["styles","furnish","avatar"].includes(route)) return this.customize(user,route,customization);
-    if (route === "join") {
-      const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
-      sql.exec(`INSERT INTO rooms VALUES (?,?,?,1)
-        ON CONFLICT(owner) DO UPDATE SET name=excluded.name`, user.id, user.username, seed);
-      return json({ room: this.decorated(sql.exec<{owner:string;seed:number;name:string;layout_version:number}>("SELECT * FROM rooms WHERE owner=?", user.id).one()), viewer: user.id });
-    }
+    if (route === "join") return json({room:await this.openRoom(user),viewer:user.id});
     if (route === "visit") {
-      const result = sql.exec<{owner:string;seed:number;name:string;layout_version:number}>("SELECT * FROM rooms WHERE owner <> ? AND owner <> ? ORDER BY RANDOM() LIMIT 1", user.id, room ?? "").toArray();
-      return json({ room: result[0] ? this.decorated(result[0]) : null, viewer: user.id });
+      const result = await this.env.BALAGAN_WALLET.fetch("https://wallet.internal/roamy-neighbor", {
+        method:"POST",body:JSON.stringify({game:"tiny-roamy",userId:user.id,current:room}),
+      }).catch(()=>null);
+      if(result?.ok){
+        const {neighbor}=await result.json<{neighbor:Person|null}>();
+        return json({room:neighbor?await this.openRoom(neighbor):null,viewer:user.id});
+      }
+      const cached=sql.exec<{owner:string;seed:number;name:string;layout_version:number}>(
+        "SELECT * FROM rooms WHERE owner <> ? AND owner <> ? ORDER BY RANDOM() LIMIT 1",user.id,room??""
+      ).toArray()[0];
+      return json({room:cached?this.decorated(cached):null,viewer:user.id});
     }
     if (typeof room !== "string" || !sql.exec("SELECT 1 FROM rooms WHERE owner=?", room).toArray().length) {
       return json({ error: "Room unavailable." }, 404);

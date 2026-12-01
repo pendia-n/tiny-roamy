@@ -3,7 +3,7 @@ import { palettes, skin, clothes, hair, type Furnishings, type Look } from "../f
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
-type Piece = { kind: 'Sofa'|'Bed'|'Table'|'Stove'|'Letter board'|'Laundry basket'; x: number; z: number; w: number; d: number; h: number };
+type Piece = { kind: 'Sofa'|'Bed'|'Table'|'Stove'|'Letter board'|'Laundry basket'|'Bath'|'Toilet'; x: number; z: number; w: number; d: number; h: number };
 const roomPieces: Piece[] = [
   {kind:'Sofa',x:-3.9,z:-2.8,w:3,d:1.55,h:1.05},
   {kind:'Bed',x:3.75,z:2.55,w:2.4,d:2.85,h:.65},
@@ -11,6 +11,8 @@ const roomPieces: Piece[] = [
   {kind:'Table',x:-3.9,z:2.5,w:1.8,d:1.35,h:.95},
   {kind:'Laundry basket',x:3.65,z:.1,w:.76,d:.76,h:.55},
   {kind:'Letter board',x:.2,z:-4,w:1.6,d:.48,h:1.2},
+  {kind:'Bath',x:0,z:3.72,w:1.9,d:.86,h:.52},
+  {kind:'Toilet',x:-1.55,z:-3.67,w:.66,d:.68,h:.68},
 ];
 const moves = [['↑','KeyW'],['←','KeyA'],['↓','KeyS'],['→','KeyD']] as const;
 
@@ -90,6 +92,20 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, chore, furnishi
     const marker=new T.Group();
     for(const piece of pieces){
       const {x,z,w,d,h,kind}=piece;
+      if(kind==='Bath'){
+        item(0xfaf1da,x,.27,z,w,.53,d);
+        item(0x9abdc5,x,.527,z,w*.79,.025,d*.59);
+        item(0xa48661,x+.79,.57,z,.065,.22,.07);
+        item(0xa48661,x+.72,.67,z,.18,.06,.07);
+        continue;
+      }
+      if(kind==='Toilet'){
+        item(0xf8eed7,x,.37,z-.21,.56,.67,.29);
+        item(0xf8eed7,x,.24,z+.08,.53,.45,.58,scene,sphere);
+        item(0x819ca6,x,.45,z+.12,.35,.035,.37,scene,sphere);
+        item(0xddcdac,x,.06,z+.05,.37,.11,.43);
+        continue;
+      }
       const slot=({Sofa:'sofa',Bed:'bed',Table:'table',Stove:'stove','Letter board':'board','Laundry basket':'basket'} as const)[kind];
       const accent=color(slot,palette[(seed+Math.round(Math.abs(z)*4))%palette.length]!);
       const finish=scalloped(slot)?sphere:geometry;
