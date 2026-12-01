@@ -21,3 +21,5 @@
 
 .look-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(8rem,1fr)); gap:.5rem; }
 dialog select { max-width:100%; margin:.3rem; padding:.35rem; }
+.roamy header h1 {display:flex;align-items:center;gap:.55rem;margin:0;}
+.roamy header img {border-radius:.5rem;}

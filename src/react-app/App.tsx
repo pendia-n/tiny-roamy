@@ -127,7 +127,7 @@ export default function App() {
   }
 
   return <main className="roamy">
-    <header><a href="https://balagan.live/">← Back to Balagan</a><h1>Tiny Roamy</h1></header>
+    <header><a href="https://balagan.live/">← Back to Balagan</a><h1><img src="/brand.webp" width="48" height="48" alt="" />Tiny Roamy</h1></header>
     {room ? <>
       <h2>{guest ? room.name + '’s room' : 'Your room'}</h2>
       <nav aria-label="Room actions">
