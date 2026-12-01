@@ -138,7 +138,7 @@ export default function App() {
         {journal.task ? <>
           <h3>{journal.task.label}</h3>
           <p>{station===journal.task.station ? "Ready at" : "Move closer to"} the {journal.task.station.toLowerCase()} · {journal.step} of {journal.task.steps} steps</p>
-          {!['slice','polish','stir'].includes(journal.task.action)&&<button onClick={work} disabled={busy || journal.task.station !== station}>{actions[journal.task.action]}</button>}
+          {!['slice','polish','stir','fold','sort'].includes(journal.task.action)&&<button onClick={work} disabled={busy || journal.task.station !== station}>{actions[journal.task.action]}</button>}
         </> : <p role="status">{journal.reward===2?'15 tokens added to your Balagan wallet.':'All done. Your wallet credit is pending.'}</p>}
         <button disabled={busy} onClick={()=>api<Journal>('chores').then(setJournal).catch(error=>setNotice(error.message))}>Refresh chores</button>
       </section>}
