@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { furniture, type Look } from "../furnishings";
-import { dailyTasks, villageDay } from "../daily-tasks";
+import { dailyTasks, legacyDailyTasks, villageDay } from "../daily-tasks";
 import { gameAuth, gameUser } from "./auth.mjs";
 
 type Bindings = { BALAGAN: Fetcher; BALAGAN_WALLET: Fetcher; ROOMS: DurableObjectNamespace; ASSETS: Fetcher };
@@ -49,9 +49,12 @@ export class RoomDirectory extends DurableObject<Bindings> {
     if (!room) return json({ error: "Open your room first." }, 404);
     const now = Date.now();
     const day = villageDay(now);
-    const tasks = dailyTasks(room.seed, day);
+    sql.exec("CREATE TABLE IF NOT EXISTS chore_catalog_days(owner TEXT NOT NULL,day TEXT NOT NULL,PRIMARY KEY(owner,day))");
+    let tasks = legacyDailyTasks(room.seed, day);
     const state = this.ctx.storage.transactionSync(() => {
-      sql.exec("INSERT OR IGNORE INTO daily_chores(owner,day) VALUES(?,?)", user.id, day);
+      const inserted=sql.exec("INSERT OR IGNORE INTO daily_chores(owner,day) VALUES(?,?)",user.id,day);
+      if(inserted.rowsWritten)sql.exec("INSERT INTO chore_catalog_days VALUES(?,?)",user.id,day);
+      if(sql.exec("SELECT 1 FROM chore_catalog_days WHERE owner=? AND day=?",user.id,day).toArray().length)tasks=dailyTasks(room.seed,day);
       const row = sql.exec<{ completed: number; step: number; touched: number; reward: number }>(
         "SELECT completed,step,touched,reward FROM daily_chores WHERE owner=? AND day=?", user.id, day
       ).one();
