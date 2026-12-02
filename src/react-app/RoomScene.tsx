@@ -137,7 +137,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const boardTarget=new T.Vector3(), cuttingCamera=new T.Vector3(), stepPosition=new T.Vector3(), potTarget=new T.Vector3(), basketTarget=new T.Vector3();
     const pieces=roomPieces.map((piece,index)=>({...piece,x:piece.x*orientation+(index===5?0:((seed>>>(index*3))%5-2)*.11),z:piece.z+(index===5?0:((seed>>>(index*2+9))%5-2)*.11)}));
     const geometry=new RoundedBoxGeometry(1,1,1,2,.075);
-    const sphere=new T.SphereGeometry(1,14,9);
+    const sphere=new T.SphereGeometry(1,24,16);
     const materials=new Map<number,T.MeshStandardMaterial>();
     function item(color:number,x:number,y:number,z:number,w:number,h:number,d:number,parent:T.Object3D=scene,shape:T.BufferGeometry=geometry) {
       let material=materials.get(color);
@@ -415,7 +415,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const normalY=new T.Vector3(0,1,0), normalZ=new T.Vector3(0,0,1);
     const lastHit=new T.Vector3(), startHit=new T.Vector3(), toolOn=new T.Vector3();
     const activeInk:T.Vector2[][]=[];
-    let cutPointer:number|null=null,cutProgress=0,cutAt=0,inkDistance=0,paintVersion="",inkTask="";
+    let cutPointer:number|null=null,cutProgress=0,cutAt=0,inkDistance=0,paintVersion="",inkTask="",smoothKey="",savedSmooth=0;
     let inkRevision=0, touchedTarget=false, pullX=0,pullZ=0,lastPaint=true;
     const plantTool=new T.Vector3();
     const clothAnchor=(step:number)=>marks[Math.min(2,step)]?.position??boardTarget;
@@ -493,6 +493,11 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       if(!p||(!visibleTarget(task,p)&&device===canvas))return;
       pad.dataset.grabbing='true';
       cutPointer=event.pointerId;startHit.copy(p);lastHit.copy(p);toolOn.copy(p);cutProgress=0;touchedTarget=true;
+      if(task.action==='smooth'){
+        const key=task.title+':'+task.step;
+        if(smoothKey!==key){smoothKey=key;savedSmooth=0;}
+        cutProgress=savedSmooth;
+      }
       if(task.action==='paint'){
         if(activeInk.length<100)activeInk.push([]);
         lastPaint=true;strokePaint(p);
@@ -509,7 +514,9 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         if(action==='smooth'){
           pullX=p.x-startHit.x;pullZ=p.z-startHit.z;
           const signX=task.step%2?1:-1,signZ=task.step>=2?1:-1;
-          cutProgress=Math.min(1,Math.max(0,(pullX*signX*.68+pullZ*signZ*.52)/.26));
+          const along=(p.x-lastHit.x)*signX+(p.z-lastHit.z)*signZ;
+          cutProgress=Math.min(1,cutProgress+Math.max(0,along)/.40);
+          savedSmooth=cutProgress;toolOn.copy(p);
         }else if(action==='slice'){
           const cutX=boardTarget.x-.15+task.step*.081;
           toolOn.set(cutX,p.y,p.z);
@@ -664,6 +671,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       if(initial)camera.position.copy(eye);
 
       const active=choreAction.current, slicing=active?.action==='slice',polishing=active?.action==='polish';
+      if(active?.action==='smooth'&&smoothKey!==active.title+':'+active.step){smoothKey=active.title+':'+active.step;savedSmooth=0;}
       const stirring=active?.action==='stir', progress=active?.step??0;
       const laundering=['fold','sort'].includes(active?.action??'');
       const chosen=(slicing ? active?.item??'apple' : 'apple') as Food;
@@ -710,7 +718,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         spoon.position.set(dx,0,dz);
         spoon.rotation.y=Math.atan2(dx,dz);
       }
-      if(padProgress)padProgress.value=cutProgress;
+      if(padProgress)padProgress.value=active?.action==='smooth'?savedSmooth:cutProgress;
       stoveMarks.forEach(({root,grease},index)=>{
         const cleaning=active?.action==='wipe';
         root.visible=cleaning&&index>=progress;
@@ -741,7 +749,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
           if(padInkRev!==inkRevision){padPen.clearRect(0,0,512,512);padPen.drawImage(paper,0,0);padInkRev=inkRevision;}
         }
       }
-      const stroke=cutProgress;
+      const stroke=active?.action==='smooth'?savedSmooth:cutProgress;
       for(const [action,prop] of workProps){
         prop.visible=prop===working;
         if(!prop.visible)continue;
@@ -825,10 +833,11 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       <div ref={panel} className="room-viewport" />
       <aside className="chore-pad-card" hidden={!chore||unavailable||chore.action==='slice'&&!onStep}>
         <strong>{chore?.title}</strong>
-        <p>{chore?.action==='wipe'||chore?.action==='polish'?'Drag the cloth back and forth over the dark spot.':chore?.action==='stir'?'Swirl the spoon around the middle.':chore?.action==='paint'?'Paint here with your finger or mouse.':'Drag here to move the tool in the room.'}</p>
-        <div ref={controlPad} className="chore-pad" data-action={chore?.action} aria-label="Chore control pad">
+        <p>{chore?.action==='wipe'||chore?.action==='polish'?'Drag the cloth back and forth over the dark spot.':chore?.action==='smooth'?'Pull in the arrow’s direction to flatten this corner. You can use several short drags.':chore?.action==='stir'?'Swirl the spoon around the middle.':chore?.action==='paint'?'Paint here with your finger or mouse.':'Drag here to move the tool in the room.'}</p>
+        <div ref={controlPad} className="chore-pad" data-corner={chore?.step} data-action={chore?.action} aria-label="Chore control pad">
           <canvas width="512" height="512" aria-hidden="true" />
           <span className="pad-target" aria-hidden="true" />
+          {chore?.action==='smooth'&&<span className="quilt-pull" aria-hidden="true">{['↖','↗','↙','↘'][Math.min(3,chore.step)]}</span>}
           <span className="pad-tool" aria-hidden="true" />
         </div>
         <progress value="0" max="1" aria-label="Current gesture progress" />
