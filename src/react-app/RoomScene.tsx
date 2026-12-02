@@ -420,6 +420,28 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const plantTool=new T.Vector3();
     const clothAnchor=(step:number)=>marks[Math.min(2,step)]?.position??boardTarget;
     const stoveAnchor=(step:number)=>stoveMarks[Math.min(3,step)]?.root.position??boardTarget;
+    const wipeCells = [
+      [0,0],[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1],
+      [-2,0],[2,0],[0,-2],[0,2],
+    ] as const;
+    const wiped=new Set<number>();
+    let wipeKey="";
+    const wipeProgress=()=>Math.min(1,wiped.size/10);
+    const cleaningAction=(action:string|undefined)=>action==='wipe'||action==='polish';
+    function coverSurface(task:NonNullable<typeof chore>,p:T.Vector3){
+      const anchor=task.action==='wipe'?stoveAnchor(task.step):clothAnchor(task.step);
+      const distance=Math.hypot(p.x-lastHit.x,p.z-lastHit.z);
+      if(distance<.004)return;
+      const samples=Math.ceil(distance/.028);
+      for(let i=1;i<=samples;i++){
+        const x=lastHit.x+(p.x-lastHit.x)*i/samples-anchor.x;
+        const z=lastHit.z+(p.z-lastHit.z)*i/samples-anchor.z;
+        wipeCells.forEach(([col,row],index)=>{
+          if(Math.hypot(x-col*.061,z-row*.061)<.047)wiped.add(index);
+        });
+      }
+      cutProgress=wipeProgress();
+    }
     const pad=controlPad.current!;
     const padProgress=pad.parentElement?.querySelector<HTMLProgressElement>('progress');
     const padCanvas=pad.querySelector<HTMLCanvasElement>('canvas')!;
@@ -493,6 +515,11 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       if(!p||(!visibleTarget(task,p)&&device===canvas))return;
       pad.dataset.grabbing='true';
       cutPointer=event.pointerId;startHit.copy(p);lastHit.copy(p);toolOn.copy(p);cutProgress=0;touchedTarget=true;
+      if(cleaningAction(task.action)){
+        const key=task.title+':'+task.step;
+        if(wipeKey!==key){wipeKey=key;wiped.clear();}
+        cutProgress=wipeProgress();
+      }
       if(task.action==='smooth'){
         const key=task.title+':'+task.step;
         if(smoothKey!==key){smoothKey=key;savedSmooth=0;}
@@ -522,7 +549,10 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
           toolOn.set(cutX,p.y,p.z);
           if(Math.abs(p.x-cutX)<.22&&Math.abs(p.z-boardTarget.z)<.34)
             cutProgress=Math.max(cutProgress,Math.min(1,Math.abs(p.z-startHit.z)/.31));
-        }else if(action==='polish'||action==='dust'||action==='wipe'||action==='stir'){
+        }else if(cleaningAction(action)){
+          toolOn.copy(p);
+          coverSurface(task,p);
+        }else if(action==='dust'||action==='stir'){
           toolOn.copy(p);
           if(visibleTarget(task,p)&&visibleTarget(task,lastHit))cutProgress=Math.min(1,cutProgress+delta/(action==='stir'?.61:.36));
         }else{
@@ -690,11 +720,12 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         surfaces.set(cleanKind,surface);scene.add(surface);
       }
       for(const [kind,surface] of surfaces)surface.visible=polishing&&kind===cleanKind;
+      const cleaningCoverage=active&&wipeKey===active.title+':'+active.step?wipeProgress():0;
       const cleaning='polish'===active?.action;
       marks.forEach((mark,index)=>{
         mark.visible=cleaning&&index>=progress;
-        mark.scale.y=mark.visible&&index===progress?Math.max(.001,.006*(1-cutProgress)):.006;
-        mark.scale.x=mark.visible&&index===progress?.105*(1-.82*cutProgress):.105;
+        mark.scale.y=mark.visible&&index===progress?Math.max(.001,.006*(1-cleaningCoverage)):.006;
+        mark.scale.x=mark.visible&&index===progress?.105*(1-.82*cleaningCoverage):.105;
       });
       if(cloth){
         cloth.visible=polishing;
@@ -718,13 +749,13 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         spoon.position.set(dx,0,dz);
         spoon.rotation.y=Math.atan2(dx,dz);
       }
-      if(padProgress)padProgress.value=active?.action==='smooth'?savedSmooth:cutProgress;
+      if(padProgress)padProgress.value=active?.action==='smooth'?savedSmooth:cleaningAction(active?.action)?cleaningCoverage:cutProgress;
       stoveMarks.forEach(({root,grease},index)=>{
         const cleaning=active?.action==='wipe';
         root.visible=cleaning&&index>=progress;
-        grease.material.opacity=index===progress ? .97*(1-cutProgress) : .90;
+        grease.material.opacity=index===progress ? .97*(1-cleaningCoverage) : .90;
         for(let crumb=1;crumb<root.children.length;crumb++){
-          root.children[crumb].visible=index!==progress||crumb>=cutProgress*root.children.length;
+          root.children[crumb].visible=index!==progress||crumb>=cleaningCoverage*root.children.length;
         }
       });
       const working=active&&workProps.get(active.action);
@@ -833,7 +864,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       <div ref={panel} className="room-viewport" />
       <aside className="chore-pad-card" hidden={!chore||unavailable||chore.action==='slice'&&!onStep}>
         <strong>{chore?.title}</strong>
-        <p>{chore?.action==='wipe'||chore?.action==='polish'?'Drag the cloth back and forth over the dark spot.':chore?.action==='smooth'?'Pull in the arrow’s direction to flatten this corner. You can use several short drags.':chore?.action==='stir'?'Swirl the spoon around the middle.':chore?.action==='paint'?'Paint here with your finger or mouse.':'Drag here to move the tool in the room.'}</p>
+        <p>{chore?.action==='wipe'||chore?.action==='polish'?'Sweep the cloth across the whole dark spot. You can lift the cloth between passes.':chore?.action==='smooth'?'Pull in the arrow’s direction to flatten this corner. You can use several short drags.':chore?.action==='stir'?'Swirl the spoon around the middle.':chore?.action==='paint'?'Paint here with your finger or mouse.':'Drag here to move the tool in the room.'}</p>
         <div ref={controlPad} className="chore-pad" data-corner={chore?.step} data-action={chore?.action} aria-label="Chore control pad">
           <canvas width="512" height="512" aria-hidden="true" />
           <span className="pad-target" aria-hidden="true" />
