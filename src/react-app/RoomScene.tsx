@@ -66,7 +66,9 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     sun.shadow.camera.left=-8;sun.shadow.camera.right=8;sun.shadow.camera.top=8;sun.shadow.camera.bottom=-8;
     scene.add(sun);
     const rim=new T.DirectionalLight(0xa6cce2,.53);rim.position.set(6,4,-3);scene.add(rim);
-    const camera=new T.PerspectiveCamera(54,1,.04,65);
+    const perspective=new T.PerspectiveCamera(48,1,.04,65);
+    const diorama=new T.OrthographicCamera(-8,8,6,-6,.04,80);
+    let camera:T.PerspectiveCamera|T.OrthographicCamera=perspective;
     const palette=[0xbb604b,0x518a77,0x7394af,0xe3aa55,0xa67daa];
     const shifted=seed>>>7;
     const W=11+(seed%3)*.65,D=9+(shifted%3)*.5;
@@ -136,15 +138,18 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const surfaces=new Map<Cleanup,T.Group>();
     const boardTarget=new T.Vector3(), cuttingCamera=new T.Vector3(), stepPosition=new T.Vector3(), potTarget=new T.Vector3(), basketTarget=new T.Vector3();
     const pieces=roomPieces.map((piece,index)=>({...piece,x:piece.x*orientation+(index===5?0:((seed>>>(index*3))%5-2)*.11),z:piece.z+(index===5?0:((seed>>>(index*2+9))%5-2)*.11)}));
-    const geometry=new RoundedBoxGeometry(1,1,1,2,.075);
+    const geometry=new RoundedBoxGeometry(1,1,1,6,.12);
+    const ink=new T.MeshBasicMaterial({color:0x49382f,side:T.BackSide});
+    const ramp=new T.DataTexture(new Uint8Array([75,145,208,255]),4,1,T.RedFormat);ramp.magFilter=T.NearestFilter;ramp.minFilter=T.NearestFilter;ramp.needsUpdate=true;
     const sphere=new T.SphereGeometry(1,24,16);
-    const materials=new Map<number,T.MeshStandardMaterial>();
+    const materials=new Map<number,T.MeshStandardMaterial|T.MeshToonMaterial>();
     function item(color:number,x:number,y:number,z:number,w:number,h:number,d:number,parent:T.Object3D=scene,shape:T.BufferGeometry=geometry) {
       let material=materials.get(color);
-      if(!material){material=new T.MeshStandardMaterial({color,roughness:.74});materials.set(color,material);}
+      if(!material){material=new T.MeshToonMaterial({color,gradientMap:ramp});materials.set(color,material);}
       const mesh=new T.Mesh(shape,material);
       mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);
       mesh.castShadow=y>.1&&h>.045;mesh.receiveShadow=true;
+      if(w>.15&&h>.12&&d>.12){const edge=new T.Mesh(shape,ink);edge.scale.setScalar(1.018);mesh.add(edge);}
       return mesh;
     }
     function color(slot:keyof Furnishings, fallback:number){
@@ -160,7 +165,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const wall=palette[(seed>>>4)%palette.length]!;
     item(wall,0,1.35,-D/2,W,2.7,.16);
     item(wall,-W/2,1.35,0,.16,2.7,D);
-    item(wall,W/2,1.35,0,.16,2.7,D);
+    const rightWall=item(wall,W/2,1.35,0,.16,2.7,D);
     for(let i=-1;i<=1;i++)item(0xadccd1,i*.76,1.85,-D/2+.11,.7,1.0,.07);
     item(0xf4ddae,0,1.3,-D/2+.12,2.38,.13,.16);
     const rugColor=color('rug',0x86a688);
@@ -511,8 +516,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       if(action==='paint')return Math.abs(p.x-artworkAnchor.x)<.33&&Math.abs(p.y-artworkAnchor.y)<.31;
       if(action==='slice')return Math.abs(p.x-boardTarget.x)<.38&&Math.abs(p.z-boardTarget.z)<.35;
       if(action==='smooth'){const grip=corner(task.step);return !!grip&&Math.hypot(p.x-grip.x,p.z-grip.z)<.35;}
-      if(action==='polish')return Math.hypot(p.x-clothAnchor(task.step).x,p.z-clothAnchor(task.step).z)<.185;
-      if(action==='wipe')return Math.hypot(p.x-stoveAnchor(task.step).x,p.z-stoveAnchor(task.step).z)<.176;
+      if(action==='polish')return Math.hypot(p.x-clothAnchor(task.step).x,p.z-clothAnchor(task.step).z)<.26;
+      if(action==='wipe')return Math.hypot(p.x-stoveAnchor(task.step).x,p.z-stoveAnchor(task.step).z)<.26;
       if(action==='stir')return Math.hypot(p.x-potTarget.x,p.z-potTarget.z)<.22;
       if(action==='sort'||action==='fold')return Math.hypot(p.x-basketTarget.x,p.z-basketTarget.z-.40)<.67;
       const anchor=workProps.get(action)?.position;
@@ -624,7 +629,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     window.addEventListener('keydown',onKey);window.addEventListener('keyup',offKey);window.addEventListener('blur',blur);
     const resize=new ResizeObserver(()=>{
       const w=host.clientWidth,h=host.clientHeight;
-      if(w>0&&h>0){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
+      if(w>0&&h>0){renderer.setSize(w,h,false);perspective.aspect=w/h;perspective.updateProjectionMatrix();diorama.left=-6.5*w/h;diorama.right=6.5*w/h;diorama.top=6.5;diorama.bottom=-6.5;diorama.updateProjectionMatrix();}
     });resize.observe(host);
     const blocked=(x:number,z:number)=>Math.abs(x)>W/2-.23||Math.abs(z)>D/2-.26||
       pieces.some(piece=>Math.abs(x-piece.x)<piece.w/2+.13&&Math.abs(z-piece.z)<piece.d/2+.13);
@@ -739,6 +744,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       });
       avatar.visible=!cameraMode.current;
       const third=!cameraMode.current;
+      camera=third&&!choreAction.current?diorama:perspective;rightWall.visible=camera!==diorama;
       const distance=third?1.95:.015;
       const cameraX=position.x+sn*distance,cameraZ=position.z+cs*distance;
       eye.set(T.MathUtils.clamp(cameraX,-W/2+.16,W/2-.16),position.y+(third?1.43:.47),T.MathUtils.clamp(cameraZ,-D/2+.16,D/2-.16));
@@ -885,8 +891,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
         camera.position.lerp(cuttingCamera.set(potTarget.x+.43,potTarget.y+.68,potTarget.z+.82),1-Math.exp(-7*dt));
         camera.lookAt(potTarget);
       }else{
-        camera.position.lerp(eye,1-Math.exp(-11*dt));
-        camera.lookAt(look);
+        if(camera===diorama){camera.position.lerp(cuttingCamera.set(9,11,12),1-Math.exp(-7*dt));camera.lookAt(0,.35,0);}
+        else{camera.position.lerp(eye,1-Math.exp(-11*dt));camera.lookAt(look);}
       }
       renderer.render(scene,camera);
       frame=requestAnimationFrame(draw);
