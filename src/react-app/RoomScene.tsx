@@ -70,6 +70,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const rim=new T.DirectionalLight(0xa6cce2,.53);rim.position.set(6,4,-3);scene.add(rim);
     const perspective=new T.PerspectiveCamera(48,1,.04,65);
     const diorama=new T.OrthographicCamera(-8,8,6,-6,.04,80);
+    const closeup=new T.OrthographicCamera(-1.3,1.3,.85,-.85,.02,65);
     let camera:T.PerspectiveCamera|T.OrthographicCamera=perspective;
     const palette=[0xbb604b,0x518a77,0x7394af,0xe3aa55,0xa67daa];
     const shifted=seed>>>7;
@@ -95,6 +96,9 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const artMaterial=new T.MeshBasicMaterial({map:artTexture});
     const artwork=new T.Mesh(artGeometry,artMaterial);
     artwork.visible=false;scene.add(artwork);
+    const frameMaterial=new T.MeshStandardMaterial({color:0x916547,map:naturalWood,roughness:.65});
+    for(const [x,y,w,h] of [[-.36,0,.065,.75],[.36,0,.065,.75],[0,-.345,.78,.06],[0,.345,.78,.06]]){const trim=new T.Mesh(new RoundedBoxGeometry(w,h,.04,4,.015),frameMaterial);trim.position.set(x,y,-.014);artwork.add(trim);}
+
     const star=Array.from({length:11},(_,i)=>{
       const a=i*Math.PI/5-Math.PI/2,r=i%2?.19:.39;
       return [.5+Math.cos(a)*r,.5+Math.sin(a)*r];
@@ -631,7 +635,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     window.addEventListener('keydown',onKey);window.addEventListener('keyup',offKey);window.addEventListener('blur',blur);
     const resize=new ResizeObserver(()=>{
       const w=host.clientWidth,h=host.clientHeight;
-      if(w>0&&h>0){renderer.setSize(w,h,false);perspective.aspect=w/h;perspective.updateProjectionMatrix();diorama.left=-6.5*w/h;diorama.right=6.5*w/h;diorama.top=6.5;diorama.bottom=-6.5;diorama.updateProjectionMatrix();}
+      if(w>0&&h>0){renderer.setSize(w,h,false);perspective.aspect=w/h;perspective.updateProjectionMatrix();diorama.left=-6.5*w/h;diorama.right=6.5*w/h;diorama.top=6.5;diorama.bottom=-6.5;diorama.updateProjectionMatrix();closeup.left=-.85*w/h;closeup.right=.85*w/h;closeup.updateProjectionMatrix();}
     });resize.observe(host);
     const blocked=(x:number,z:number)=>Math.abs(x)>W/2-.23||Math.abs(z)>D/2-.26||
       pieces.some(piece=>Math.abs(x-piece.x)<piece.w/2+.13&&Math.abs(z-piece.z)<piece.d/2+.13);
@@ -746,7 +750,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       });
       avatar.visible=!cameraMode.current;
       const third=!cameraMode.current;
-      camera=third&&overview.current&&!choreAction.current?diorama:perspective;rightWall.visible=camera!==diorama;
+      camera=choreAction.current?closeup:third&&overview.current?diorama:perspective;rightWall.visible=camera!==diorama;
       const distance=third?1.95:.015;
       const cameraX=position.x+sn*distance,cameraZ=position.z+cs*distance;
       eye.set(T.MathUtils.clamp(cameraX,-W/2+.16,W/2-.16),position.y+(third?1.43:.47),T.MathUtils.clamp(cameraZ,-D/2+.16,D/2-.16));
