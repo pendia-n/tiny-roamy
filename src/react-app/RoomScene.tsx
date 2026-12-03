@@ -28,6 +28,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
   const guide=useRef(false);
   const keys=useRef(new Set<string>());
   const cameraMode=useRef(false);
+  const overview=useRef(true);
+  const [isOverview,setOverview]=useState(true);
   const choreAction=useRef(chore);
   const stationAction=useRef(onStation);
   const targetRef=useRef(targetStation);
@@ -744,7 +746,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       });
       avatar.visible=!cameraMode.current;
       const third=!cameraMode.current;
-      camera=third&&!choreAction.current?diorama:perspective;rightWall.visible=camera!==diorama;
+      camera=third&&overview.current&&!choreAction.current?diorama:perspective;rightWall.visible=camera!==diorama;
       const distance=third?1.95:.015;
       const cameraX=position.x+sn*distance,cameraZ=position.z+cs*distance;
       eye.set(T.MathUtils.clamp(cameraX,-W/2+.16,W/2-.16),position.y+(third?1.43:.47),T.MathUtils.clamp(cameraZ,-D/2+.16,D/2-.16));
@@ -946,7 +948,8 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       {moves.map(([label,code])=><button key={code} aria-label={'Move '+label}
         onPointerDown={event=>{event.currentTarget.setPointerCapture(event.pointerId);keys.current.add(code);}}
         onPointerUp={()=>keys.current.delete(code)} onLostPointerCapture={()=>keys.current.delete(code)}>{label}</button>)}
-      <button onClick={()=>{cameraMode.current=!cameraMode.current;setFirst(cameraMode.current);}}>{first?'Third person':'First person'}</button>
+      <button aria-pressed={isOverview&&!first} onClick={()=>{overview.current=!overview.current;cameraMode.current=false;setFirst(false);setOverview(overview.current);}}>{isOverview?'Third-person follow':'Room overview'}</button>
+      <button onClick={()=>{overview.current=false;setOverview(false);cameraMode.current=!cameraMode.current;setFirst(cameraMode.current);}}>{first?'Third person':'First person'}</button>
       {onPostcard&&!unavailable&&<button onClick={()=>{const image=takePhoto.current?.();if(image)onPostcard(image);}}>Take a postcard photo</button>}
       {(nearStep||onStep)&&<button type="button" onClick={()=>{stepIntent.current=true;}}>{onStep?'Step down':'Climb the kitchen steps'}</button>}
       {chore?.action==='slice' &&<p role="status">{onStep ? 'Pull the blade through the food to separate the next slice.' : 'Climb the kitchen steps to reach the cutting board.'}</p>}
