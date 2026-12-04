@@ -1,3 +1,5 @@
+// @ts-ignore Browser helper is shared with the other Balagan games.
+import { sponsorPanel } from './sponsor-panel.js';
 import { useEffect, useRef, useState } from "react";
 import { palettes, skin, clothes, hair, type Furnishings, type Look } from "../furnishings";
 import * as T from "three";
@@ -422,6 +424,9 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const offKey=(event:KeyboardEvent)=>pressed.delete(event.code);
     const blur=()=>pressed.clear();
     const canvas=renderer.domElement;
+    const ad=sponsorPanel({scene,canvas,camera:()=>camera,position:[W*.24,1.78,-D/2+.088],
+      duration:3*60*60*1000,storageKey:'tiny-roamy:wall-ad:'+seed});
+
     const ray=new T.Raycaster(), cursor=new T.Vector2(), hit=new T.Vector3(), plane=new T.Plane();
     const normalY=new T.Vector3(0,1,0), normalZ=new T.Vector3(0,0,1);
     const lastHit=new T.Vector3(), startHit=new T.Vector3(), toolOn=new T.Vector3();
@@ -905,6 +910,7 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     }
     frame=requestAnimationFrame(draw);
     return ()=>{
+      ad.dispose();
       savedPosition.current={x:position.x,z:position.z,yaw};
       takePhoto.current=null;
       cancelAnimationFrame(frame);resize.disconnect();pressed.clear();
