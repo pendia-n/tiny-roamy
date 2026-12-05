@@ -153,11 +153,11 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
     const materials=new Map<number,T.MeshStandardMaterial|T.MeshToonMaterial>();
     function item(color:number,x:number,y:number,z:number,w:number,h:number,d:number,parent:T.Object3D=scene,shape:T.BufferGeometry=geometry) {
       let material=materials.get(color);
-      if(!material){material=new T.MeshToonMaterial({color,gradientMap:ramp});materials.set(color,material);}
+      if(!material){material=new T.MeshStandardMaterial({color,roughness:.82});materials.set(color,material);}
       const mesh=new T.Mesh(shape,material);
       mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);
       mesh.castShadow=y>.1&&h>.045;mesh.receiveShadow=true;
-      if(w>.15&&h>.12&&d>.12){const edge=new T.Mesh(shape,ink);edge.scale.setScalar(1.018);mesh.add(edge);}
+      if(false&&w>.15&&h>.12&&d>.12){const edge=new T.Mesh(shape,ink);edge.scale.setScalar(1.018);mesh.add(edge);}
       return mesh;
     }
     function color(slot:keyof Furnishings, fallback:number){
@@ -170,12 +170,25 @@ export function RoomScene({seed, onBoard, onPostcard, onStation, targetStation, 
       const board=item(i%3===0?0xd4ad79:0xe1bb87,0,-.045,(i-9.5)*D/20,W,.09,D/20-.012);
       board.material.map=naturalWood;
     }
+    const plasterCanvas=document.createElement('canvas');plasterCanvas.width=plasterCanvas.height=256;
+    const plasterPaint=plasterCanvas.getContext('2d')!;plasterPaint.fillStyle='#eee9dd';plasterPaint.fillRect(0,0,256,256);
+    for(let i=0;i<8000;i++){const x=((i*71+seed)%257),y=((i*139+seed)%251);plasterPaint.fillStyle=i%2?'#8a847b18':'#ffffff65';plasterPaint.fillRect(x,y,1+(i%3),1);}
+    const plaster=new T.CanvasTexture(plasterCanvas);plaster.colorSpace=T.SRGBColorSpace;plaster.wrapS=plaster.wrapT=T.RepeatWrapping;plaster.repeat.set(3,2);
     const wall=palette[(seed>>>4)%palette.length]!;
     item(wall,0,1.35,-D/2,W,2.7,.16);
     item(wall,-W/2,1.35,0,.16,2.7,D);
     const rightWall=item(wall,W/2,1.35,0,.16,2.7,D);
+    const wallMaterial=materials.get(wall)!;wallMaterial.map=plaster;wallMaterial.needsUpdate=true;
+    for(const y of [.12,2.58]){
+      item(0xe4d6bb,0,y,-D/2+.11,W,.13,.11);
+      item(0xe4d6bb,-W/2+.11,y,0,.11,.13,D);
+    }
     for(let i=-1;i<=1;i++)item(0xadccd1,i*.76,1.85,-D/2+.11,.7,1.0,.07);
-    item(0xf4ddae,0,1.3,-D/2+.12,2.38,.13,.16);
+    item(0xf4ddae,0,1.3,-D/2+.12,2.38,.13,.26);
+    for(const x of [-1.15,-.38,.38,1.15])item(0xe8dbc4,x,1.85,-D/2+.17,.055,1.14,.11);
+    for(const y of [1.32,1.88,2.4])item(0xe8dbc4,0,y,-D/2+.17,2.38,.055,.11);
+    const lamplight=new T.PointLight(0xffcd86,3.8,7,2);lamplight.position.set(-W/2+.63,1.8,-D/2+.73);scene.add(lamplight);
+    const sillLight=new T.PointLight(0xc9e7ed,2.2,6,2);sillLight.position.set(0,2.1,-D/2+.6);scene.add(sillLight);
     const rugColor=color('rug',0x86a688);
     item(rugColor,0,.01,1.2,4.2,.03,3.8,scene,scalloped('rug')?sphere:geometry);
     if((furnishings?.rug??-1)>=0)for(const z of [-.13,2.52])item(0xffe1ae,0,.029,z,3.0,.013,.10);
